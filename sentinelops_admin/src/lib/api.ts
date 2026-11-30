@@ -183,6 +183,14 @@ export const api = {
   runBusinessProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/business-probes/${probeId}/run`),
 
+  // OTP / email-verification probes: response leak (OTP-01), wrong code accepted (OTP-02), reuse (OTP-03), expiry (OTP-04).
+  otpProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/otp-probes`),
+  createOtpProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/otp-probes`, p),
+  deleteOtpProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/otp-probes/${probeId}`),
+  runOtpProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/otp-probes/${probeId}/run`),
+
   // Phase 5: NET-09 DNS hygiene (SPF/DMARC) and NET-07 default service credentials.
   runDnsHygiene: (id: string, tid: string) => post(`/engagements/${id}/targets/${tid}/dns-hygiene-check`),
   runDefaultCredsCheck: (id: string, tid: string, identityId: string) =>

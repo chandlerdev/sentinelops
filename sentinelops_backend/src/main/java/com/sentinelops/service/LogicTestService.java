@@ -9,6 +9,7 @@ import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
 import com.sentinelops.service.logic.IdorChecks;
+import com.sentinelops.service.logic.OtpChecks;
 import com.sentinelops.service.logic.UploadChecks;
 import com.sentinelops.service.scanner.NormalizedFinding;
 import com.sentinelops.util.SecretBox;
@@ -55,6 +56,10 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == BusinessLogicChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromOtp(OtpChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == OtpChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         static CheckView fromDns(DnsHygieneChecks.Result r) {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == DnsHygieneChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
@@ -78,6 +83,7 @@ public class LogicTestService {
     private final IdorProbeService idorProbes;
     private final UploadProbeService uploadProbes;
     private final BusinessLogicProbeService businessProbes;
+    private final OtpProbeService otpProbes;
     private final DependencyManifestService dependencyManifests;
     private final AuthorizationGateService gate;
     private final SettingsService settings;
@@ -85,6 +91,7 @@ public class LogicTestService {
     private final IdorChecks idorChecks;
     private final UploadChecks uploadChecks;
     private final BusinessLogicChecks businessChecks;
+    private final OtpChecks otpChecks;
     private final DnsHygieneChecks dnsHygieneChecks;
     private final DefaultCredentialChecks defaultCredentialChecks;
     private final DependencyChecks dependencyChecks;
@@ -95,16 +102,17 @@ public class LogicTestService {
 
     public LogicTestService(TestIdentityService identityLookup, IdorProbeService idorProbes,
                             UploadProbeService uploadProbes, BusinessLogicProbeService businessProbes,
-                            DependencyManifestService dependencyManifests, AuthorizationGateService gate,
-                            SettingsService settings, AuthSessionChecks authChecks, IdorChecks idorChecks,
-                            UploadChecks uploadChecks, BusinessLogicChecks businessChecks,
-                            DnsHygieneChecks dnsHygieneChecks, DefaultCredentialChecks defaultCredentialChecks,
-                            DependencyChecks dependencyChecks, ScanExecutor scanExecutor, ScanRunRepository scanRuns,
-                            AuditService audit, AppProperties props) {
+                            OtpProbeService otpProbes, DependencyManifestService dependencyManifests,
+                            AuthorizationGateService gate, SettingsService settings, AuthSessionChecks authChecks,
+                            IdorChecks idorChecks, UploadChecks uploadChecks, BusinessLogicChecks businessChecks,
+                            OtpChecks otpChecks, DnsHygieneChecks dnsHygieneChecks,
+                            DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
+                            ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props) {
         this.identityLookup = identityLookup;
         this.idorProbes = idorProbes;
         this.uploadProbes = uploadProbes;
         this.businessProbes = businessProbes;
+        this.otpProbes = otpProbes;
         this.dependencyManifests = dependencyManifests;
         this.gate = gate;
         this.settings = settings;
@@ -112,6 +120,7 @@ public class LogicTestService {
         this.idorChecks = idorChecks;
         this.uploadChecks = uploadChecks;
         this.businessChecks = businessChecks;
+        this.otpChecks = otpChecks;
         this.dnsHygieneChecks = dnsHygieneChecks;
         this.defaultCredentialChecks = defaultCredentialChecks;
         this.dependencyChecks = dependencyChecks;
@@ -150,6 +159,41 @@ public class LogicTestService {
         run.setEndedAt(Instant.now());
         scanRuns.save(run);
         audit.record(actor, auditAction, "Target", target.getId(), auditDetail + " new=" + added);
+    }
+
+    /**
+     * OTP / email-verification probe (OTP-01 response leak, OTP-02 wrong-code acceptance, OTP-03 reuse,
+     * OTP-04 expiry). Reuse/expiry only run when a code is captured from the probe's own send-OTP response -
+     * never by guessing, and never via a third-party inbox.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runOtpCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = identityLookup.target(engagementId, targetId);
+        OtpProbe p = otpProbes.probe(targetId, probeId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.otp_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        List<OtpChecks.Result> raw = otpChecks.checkAll(p.getSendOtpUrl(), p.getSendOtpMethod(), p.getSendOtpBodyTemplate(),
+                p.getVerifyOtpUrl(), p.getVerifyOtpMethod(), p.getVerifyOtpBodyTemplate(), p.getExpiryWaitSeconds());
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        for (var r : raw) {
+            if (r.verdict() == OtpChecks.Verdict.VULNERABLE) {
+                toRecord.add(new NormalizedFinding("otp-" + r.checkId().toLowerCase(), r.title(), r.severity(),
+                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
+            }
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "otp-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "otp-logic", ScanMode.ACTIVE, toRecord, actor, "logic.otp_check",
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromOtp).toList(), toRecord.size());
     }
 
     /** DNS checks reach no application endpoint at all, so they run under the plain (non-intrusive) gate. */

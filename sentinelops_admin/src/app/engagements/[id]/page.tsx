@@ -40,7 +40,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "upload" | "business" | "deps" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "upload" | "business" | "otp" | "deps" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -412,6 +412,65 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     }
   }
 
+  // ---- OTP / email-verification probes (see PENTEST_COVERAGE_PLAN.md) ----
+  const [otpProbesList, setOtpProbesList] = useState<any[]>([]);
+  const blankOtp = {
+    label: "", sendOtpUrl: "", sendOtpMethod: "POST", sendOtpBodyTemplate: '{\n  "email": "test@example.com"\n}',
+    verifyOtpUrl: "", verifyOtpMethod: "POST", verifyOtpBodyTemplate: '{\n  "email": "test@example.com",\n  "otp": "{{OTP}}"\n}',
+    expiryWaitSeconds: 0,
+  };
+  const [otpForm, setOtpForm] = useState(blankOtp);
+  const vOtp = useValidation();
+  const [otpResult, setOtpResult] = useState<Record<string, any>>({});
+  const [otpBusy, setOtpBusy] = useState<string | null>(null);
+  async function openOtp(t: any) {
+    setPanel({ targetId: t.id, kind: "otp" });
+    setOtpForm(blankOtp);
+    setOtpResult({});
+    try { setOtpProbesList(await api.otpProbes(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addOtp(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vOtp.check({
+      label: { label: "Label", value: otpForm.label },
+      verifyOtpUrl: { label: "Verify-OTP URL", value: otpForm.verifyOtpUrl },
+      verifyOtpBodyTemplate: { label: "Verify-OTP body template", value: otpForm.verifyOtpBodyTemplate },
+    })) return;
+    if (!otpForm.verifyOtpBodyTemplate.includes("{{OTP}}")) {
+      say("panel", { err: "Verify-OTP body template must contain the placeholder {{OTP}}." });
+      return;
+    }
+    const payload = {
+      ...otpForm,
+      sendOtpUrl: otpForm.sendOtpUrl || null,
+      sendOtpBodyTemplate: otpForm.sendOtpUrl ? otpForm.sendOtpBodyTemplate : null,
+      expiryWaitSeconds: Number(otpForm.expiryWaitSeconds) || 0,
+    };
+    const r = await run("panel", () => api.createOtpProbe(id, t.id, payload), "OTP probe saved.");
+    if (r) {
+      setOtpForm(blankOtp);
+      setOtpProbesList(await api.otpProbes(id, t.id));
+    }
+  }
+  async function removeOtp(t: any, probeId: string) {
+    await run("panel", () => api.deleteOtpProbe(id, t.id, probeId), "OTP probe removed.");
+    setOtpProbesList(await api.otpProbes(id, t.id));
+  }
+  async function runOtp(t: any, probeId: string) {
+    setNotes({});
+    setOtpBusy(probeId);
+    try {
+      const r = await api.runOtpProbe(id, t.id, probeId);
+      setOtpResult({ ...otpResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setOtpResult({ ...otpResult, [probeId]: { error: e.message } });
+    } finally {
+      setOtpBusy(null);
+    }
+  }
+
   // ---- Dependency scanning (Phase 6 of the logic-testing engine; see PENTEST_COVERAGE_PLAN.md) ----
   const [depsList, setDepsList] = useState<any[]>([]);
   const blankDeps = { label: "", manifestContent: "" };
@@ -553,8 +612,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     {canWork && t.status !== "LAB" && t.kind === "DOMAIN" && (
                       <>
-                        <Btn small kind="ghost" onClick={() => startVerify(t, "DNS_TXT")}>Verify via DNS</Btn>
-                        <Btn small kind="ghost" onClick={() => startVerify(t, "HTTP_FILE")}>Verify via file</Btn>
+                        <Btn small kind={panel?.targetId === t.id && panel?.kind === "verify" && challenge?.method === "DNS_TXT" ? "primary" : "ghost"}
+                             onClick={() => startVerify(t, "DNS_TXT")}>Verify via DNS</Btn>
+                        <Btn small kind={panel?.targetId === t.id && panel?.kind === "verify" && challenge?.method === "HTTP_FILE" ? "primary" : "ghost"}
+                             onClick={() => startVerify(t, "HTTP_FILE")}>Verify via file</Btn>
                       </>
                     )}
                     {canDecide(role) && t.kind !== "DOMAIN" && t.status !== "LAB" && (
@@ -566,6 +627,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</Btn>}
                     {canWork && <Btn small kind="ghost" onClick={() => { setNotes({}); openDeps(t); }}>Dependency scan</Btn>}
                   </td>
                 </tr>
@@ -608,7 +670,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     <Field label="Evidence reference" required error={vM.errors.evidenceRef} hint="Ticket or e-mail id"><input value={manual.evidenceRef} onChange={(e) => { setManual({ ...manual, evidenceRef: e.target.value }); vM.clear("evidenceRef"); }} /></Field>
                   </Grid>
                   <div style={mr}>
-                    <Btn type="submit" small>Record approval</Btn>
+                    <Btn type="submit" small disabled={!manual.approverName.trim() || !manual.approverContact.trim() || !manual.networkAckBy.trim() || !manual.evidenceRef.trim()}>Record approval</Btn>
                     <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Cancel</Btn>
                   </div>
                 </form>
@@ -629,7 +691,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       <Field label="Header name" required error={vC.errors.name}><input value={credForm.name} onChange={(e) => { setCredForm({ ...credForm, name: e.target.value }); vC.clear("name"); }} /></Field>
                       <Field label="Header value" required error={vC.errors.value}><input type="password" autoComplete="off" value={credForm.value} onChange={(e) => { setCredForm({ ...credForm, value: e.target.value }); vC.clear("value"); }} /></Field>
                     </Grid>
-                    <div style={{ marginTop: 10 }}><Btn type="submit" small>Save credential</Btn></div>
+                    <div style={{ marginTop: 10 }}><Btn type="submit" small disabled={!credForm.name.trim() || !credForm.value.trim()}>Save credential</Btn></div>
                   </form>
                   <div className="sep">
                     <p className="help">
@@ -767,7 +829,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         </Field>
                       </Grid>
                     </div>
-                    <div style={mr}><Btn type="submit" small>Save identity</Btn></div>
+                    <div style={mr}><Btn type="submit" small disabled={!idForm.label.trim() || !idForm.loginUrl.trim() || !idForm.username.trim() || !idForm.password.trim()}>Save identity</Btn></div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
@@ -853,7 +915,9 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         <input value={idorForm.resourceIdB} onChange={(e) => { setIdorForm({ ...idorForm, resourceIdB: e.target.value }); vIdor.clear("resourceIdB"); }} />
                       </Field>
                     </Grid>
-                    <div style={mr}><Btn type="submit" small>Save probe</Btn></div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!idorForm.label.trim() || !idorForm.urlTemplate.trim() || !idorForm.identityAId || !idorForm.resourceIdA.trim() || !idorForm.identityBId || !idorForm.resourceIdB.trim()}>Save probe</Btn>
+                    </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
@@ -929,7 +993,9 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         </select>
                       </Field>
                     </Grid>
-                    <div style={mr}><Btn type="submit" small>Save probe</Btn></div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!uploadForm.label.trim() || !uploadForm.uploadUrl.trim() || !uploadForm.retrievalUrlTemplate.trim()}>Save probe</Btn>
+                    </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
@@ -1024,7 +1090,110 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                                   onChange={(e) => { setBusinessForm({ ...businessForm, bodyTemplate: e.target.value }); vBusiness.clear("bodyTemplate"); }} />
                       </Field>
                     </div>
-                    <div style={mr}><Btn type="submit" small>Save probe</Btn></div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!businessForm.label.trim() || !businessForm.requestUrl.trim() || !businessForm.bodyTemplate.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "otp" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>OTP / email-verification probe.</b> OTP-01 checks whether the &quot;send OTP&quot; response leaks
+                    the code itself. OTP-02 tries one obviously wrong code against &quot;verify OTP&quot;. OTP-03 (reuse)
+                    and OTP-04 (expiry) only run when OTP-01 manages to capture a real code from that response —
+                    there is no guessing and no third-party inbox involved, by design. The verify-OTP body must
+                    contain the literal placeholder <code>{"{{OTP}}"}</code> where the code goes.
+                  </p>
+                  {otpProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No OTP probes yet.</p>}
+                  {otpProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— verify: {pr.verifyOtpMethod} {pr.verifyOtpUrl}</span>
+                      <div style={{ color: colors.muted, fontSize: 12 }}>
+                        {pr.sendOtpUrl ? `send: ${pr.sendOtpMethod} ${pr.sendOtpUrl} · ` : "no send-OTP endpoint configured · "}
+                        {pr.expiryWaitSeconds > 0 ? `expiry wait: ${pr.expiryWaitSeconds}s` : "expiry check skipped"}
+                      </div>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={otpBusy === pr.id} onClick={() => runOtp(t, pr.id)}>
+                          {otpBusy === pr.id ? "Running…" : "Run OTP checks"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeOtp(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {otpResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {otpResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{otpResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {otpResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {otpResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {otpResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addOtp(e, t)} noValidate className="sep">
+                    <strong>Add an OTP probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vOtp.errors.label} hint="e.g. Login OTP">
+                        <input value={otpForm.label} onChange={(e) => { setOtpForm({ ...otpForm, label: e.target.value }); vOtp.clear("label"); }} />
+                      </Field>
+                      <Field label="Send-OTP URL" hint="Optional, but needed for OTP-01/03/04 to capture a real code">
+                        <input value={otpForm.sendOtpUrl} onChange={(e) => setOtpForm({ ...otpForm, sendOtpUrl: e.target.value })} />
+                      </Field>
+                      <Field label="Send-OTP method">
+                        <select value={otpForm.sendOtpMethod} onChange={(e) => setOtpForm({ ...otpForm, sendOtpMethod: e.target.value })}>
+                          <option value="POST">POST</option>
+                          <option value="PUT">PUT</option>
+                          <option value="GET">GET</option>
+                        </select>
+                      </Field>
+                      <Field label="Verify-OTP URL" required error={vOtp.errors.verifyOtpUrl}>
+                        <input value={otpForm.verifyOtpUrl} onChange={(e) => { setOtpForm({ ...otpForm, verifyOtpUrl: e.target.value }); vOtp.clear("verifyOtpUrl"); }} />
+                      </Field>
+                      <Field label="Verify-OTP method">
+                        <select value={otpForm.verifyOtpMethod} onChange={(e) => setOtpForm({ ...otpForm, verifyOtpMethod: e.target.value })}>
+                          <option value="POST">POST</option>
+                          <option value="PUT">PUT</option>
+                          <option value="GET">GET</option>
+                        </select>
+                      </Field>
+                      <Field label="Expiry wait (seconds)" hint="0 = skip OTP-04. Kept short (max 90s) to stay inside one request.">
+                        <input type="number" min={0} max={90} value={otpForm.expiryWaitSeconds}
+                               onChange={(e) => setOtpForm({ ...otpForm, expiryWaitSeconds: Number(e.target.value) })} />
+                      </Field>
+                    </Grid>
+                    <div style={{ marginTop: 10 }}>
+                      <Field label="Send-OTP body template" hint="A valid JSON object (ignored if no Send-OTP URL is set)">
+                        <textarea rows={3} style={{ fontFamily: "monospace", fontSize: 12.5 }} value={otpForm.sendOtpBodyTemplate}
+                                  onChange={(e) => setOtpForm({ ...otpForm, sendOtpBodyTemplate: e.target.value })} />
+                      </Field>
+                    </div>
+                    <div style={{ marginTop: 10 }}>
+                      <Field label="Verify-OTP body template" required error={vOtp.errors.verifyOtpBodyTemplate}
+                             hint={'Must contain the placeholder {{OTP}} where the code goes'}>
+                        <textarea rows={3} style={{ fontFamily: "monospace", fontSize: 12.5 }} value={otpForm.verifyOtpBodyTemplate}
+                                  onChange={(e) => { setOtpForm({ ...otpForm, verifyOtpBodyTemplate: e.target.value }); vOtp.clear("verifyOtpBodyTemplate"); }} />
+                      </Field>
+                    </div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!otpForm.label.trim() || !otpForm.verifyOtpUrl.trim() || !otpForm.verifyOtpBodyTemplate.trim()}>Save probe</Btn>
+                    </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
@@ -1081,7 +1250,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       </Field>
                     </Grid>
                     {vDeps.errors.manifestContent && <div className="field-error" role="alert" style={{ marginTop: 6 }}>{vDeps.errors.manifestContent}</div>}
-                    <div style={mr}><Btn type="submit" small>Upload</Btn></div>
+                    <div style={mr}><Btn type="submit" small disabled={!depsForm.label.trim() || !depsForm.manifestContent.trim()}>Upload</Btn></div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
@@ -1182,7 +1351,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 </Field>
               )}
             </Grid>
-            <div style={mr}><Btn type="submit">Register target</Btn></div>
+            <div style={mr}><Btn type="submit" disabled={!tForm.value.trim()}>Register target</Btn></div>
             <Msg err={n("register").err} ok={n("register").ok} />
           </form>
         )}
@@ -1263,7 +1432,11 @@ export default function EngagementDetail({ params }: { params: { id: string } })
               ))}
               {vA.errors.targetIds && <div className="field-error" role="alert">{vA.errors.targetIds}</div>}
             </div>
-            <div style={mr}><Btn type="submit">Create draft</Btn></div>
+            <div style={mr}>
+              <Btn type="submit" disabled={!aForm.title.trim() || !aForm.approverName.trim() || !aForm.approverContact.trim()
+                || !aForm.emergencyContact.trim() || !aForm.evidenceRef.trim() || !aForm.windowStart || !aForm.windowEnd
+                || aForm.methods.length === 0 || aForm.targetIds.length === 0}>Create draft</Btn>
+            </div>
             <Msg err={n("authForm").err} ok={n("authForm").ok} />
           </form>
         )}
@@ -1301,7 +1474,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 </Field>
               </div>
             </div>
-            <div style={mr}><Btn type="submit">Request scan</Btn></div>
+            <div style={mr}><Btn type="submit" disabled={!scan.targetId}>Request scan</Btn></div>
             <Msg err={n("scan").err} ok={n("scan").ok} />
           </form>
         </Card>
@@ -1388,7 +1561,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 </Field>
               </div>
             </div>
-            <div style={mr}><Btn type="submit">Add schedule</Btn></div>
+            <div style={mr}><Btn type="submit" disabled={!sForm.targetId}>Add schedule</Btn></div>
             <Msg err={n("sched").err} ok={n("sched").ok} />
           </form>
         </Card>

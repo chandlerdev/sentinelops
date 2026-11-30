@@ -10,6 +10,7 @@ import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
 import com.sentinelops.service.logic.IdorChecks;
 import com.sentinelops.service.logic.LoginFlowRunner;
+import com.sentinelops.service.logic.OtpChecks;
 import com.sentinelops.service.logic.UploadChecks;
 import com.sentinelops.util.SecretBox;
 import org.junit.jupiter.api.Test;
@@ -112,13 +113,14 @@ class LogicTestServiceTest {
         var idorProbeService = new IdorProbeService(probeRepo, identityService, mock(AuditService.class));
         var uploadProbeService = new UploadProbeService(uploadRepo, identityService, mock(AuditService.class));
         var businessProbeService = new BusinessLogicProbeService(businessRepo, identityService, mock(AuditService.class));
+        var otpProbeService = new OtpProbeService(mock(OtpProbeRepository.class), identityService, mock(AuditService.class));
         var targets = mock(TargetRepository.class);
         when(targets.findById("t1")).thenReturn(Optional.of(t));
         var dependencyManifestService = new DependencyManifestService(dependencyRepo, targets, mock(AccessService.class), mock(AuditService.class));
         return new LogicTestService(identityService, idorProbeService, uploadProbeService, businessProbeService,
-                dependencyManifestService, gate, settings, authChecks, idorChecks, uploadChecks, businessChecks,
-                dnsChecks, defaultCredChecks, dependencyChecks, realScanExecutor(findings),
-                mock(ScanRunRepository.class), mock(AuditService.class), p);
+                otpProbeService, dependencyManifestService, gate, settings, authChecks, idorChecks, uploadChecks,
+                businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks, dependencyChecks,
+                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
     }
 
     private static AuthorizationGateService.GateResult allowed(Authorization a, Target t) {
