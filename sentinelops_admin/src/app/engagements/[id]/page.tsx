@@ -216,6 +216,13 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     await run("panel", () => api.deleteTestIdentity(id, t.id, identityId), "Test identity removed.");
     setIdentities(await api.testIdentities(id, t.id));
   }
+  const [renameLabel, setRenameLabel] = useState<Record<string, string>>({});
+  async function renameIdentity(t: any, identityId: string) {
+    const label = (renameLabel[identityId] || "").trim();
+    if (!label) return;
+    const r = await run("panel", () => api.renameTestIdentity(id, t.id, identityId, label), "Renamed.");
+    if (r) { setRenameLabel({ ...renameLabel, [identityId]: "" }); setIdentities(await api.testIdentities(id, t.id)); }
+  }
   async function tryLogin(t: any, identityId: string) {
     setNotes({});
     try {
@@ -773,6 +780,12 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     <div key={idt.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
                       <b>{idt.label}</b> <span style={{ color: colors.muted }}>— {idt.username} · {idt.loginUrl} · {idt.sessionType}</span>
                       {idt.probeUrl && <div style={{ color: colors.muted, fontSize: 12 }}>Probe: {idt.probeUrl}{idt.logoutUrl ? ` · Logout (${idt.logoutMethod}): ${idt.logoutUrl}` : ""}</div>}
+                      <div style={{ marginTop: 4, display: "flex", gap: 6, alignItems: "center" }}>
+                        <input placeholder="Rename to…" style={{ width: 120 }}
+                               value={renameLabel[idt.id] || ""}
+                               onChange={(e) => setRenameLabel({ ...renameLabel, [idt.id]: e.target.value })} />
+                        <Btn small kind="ghost" disabled={!(renameLabel[idt.id] || "").trim()} onClick={() => renameIdentity(t, idt.id)}>Rename</Btn>
+                      </div>
                       <div style={{ marginTop: 4 }}>
                         <Btn small kind="ghost" onClick={() => tryLogin(t, idt.id)}>Test login</Btn>
                         <Btn small kind="ghost" disabled={authChecksBusy === idt.id} onClick={() => runAuthChecks(t, idt.id)}>

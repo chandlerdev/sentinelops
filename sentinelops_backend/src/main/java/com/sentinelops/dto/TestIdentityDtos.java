@@ -19,4 +19,6 @@ public final class TestIdentityDtos {
             @Size(max = 512) String probeUrl,
             @Size(max = 512) String logoutUrl,
             @Size(max = 8) String logoutMethod) {}
+
+    public record RenameRequest(@NotBlank @Size(max = 64) String label) {}
 }

@@ -149,6 +149,22 @@ public class TestIdentityService {
         return identities.findByTargetIdOrderByCreatedAtAsc(targetId).stream().map(View::from).toList();
     }
 
+    /** Renames an identity's display label only; credentials, history and probes keep pointing at the same id. */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public View rename(String engagementId, String targetId, String identityId, String label, String actor) {
+        target(engagementId, targetId);
+        TestIdentity i = identity(targetId, identityId);
+        if (label == null || !LABEL.matcher(label).matches()) {
+            throw new IllegalArgumentException("Label must be 1-64 letters, digits, spaces, '.', '_' or '-'.");
+        }
+        String from = i.getLabel();
+        i.setLabel(label.trim());
+        identities.save(i);
+        audit.record(actor, "test_identity.renamed", "Target", targetId, "from=" + from + " to=" + i.getLabel());
+        return View.from(i);
+    }
+
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
     @Transactional
     public void delete(String engagementId, String targetId, String identityId, String actor) {

@@ -86,6 +86,7 @@ public class TestIdentity {
     public String getId() { return id; }
     public String getTargetId() { return targetId; }
     public String getLabel() { return label; }
+    public void setLabel(String v) { this.label = v; }
     public String getLoginUrl() { return loginUrl; }
     public String getUsernameField() { return usernameField; }
     public String getPasswordField() { return passwordField; }

@@ -1,5 +1,6 @@
 package com.sentinelops.controller;
 
+import com.sentinelops.dto.TestIdentityDtos.RenameRequest;
 import com.sentinelops.dto.TestIdentityDtos.TestIdentityRequest;
 import com.sentinelops.service.LogicTestService;
 import com.sentinelops.service.TestIdentityService;
@@ -38,6 +39,12 @@ public class TestIdentityController {
                 r.username(), r.password(), r.tokenPath(), r.sessionType(), r.probeUrl(), r.logoutUrl(),
                 r.logoutMethod(), CurrentUser.email());
         return ResponseEntity.status(201).body(v);
+    }
+
+    @PutMapping("/{identityId}/label")
+    public TestIdentityService.View rename(@PathVariable String id, @PathVariable String tid,
+                                           @PathVariable String identityId, @Valid @RequestBody RenameRequest r) {
+        return identities.rename(id, tid, identityId, r.label(), CurrentUser.email());
     }
 
     @DeleteMapping("/{identityId}")
