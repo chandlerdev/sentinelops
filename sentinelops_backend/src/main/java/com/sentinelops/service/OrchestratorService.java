@@ -6,7 +6,6 @@ import com.sentinelops.entity.Target;
 import com.sentinelops.entity.TargetKind;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -36,8 +35,11 @@ public class OrchestratorService {
         this.logic = logic;
     }
 
+    // Deliberately NOT @Transactional: each step below (scan enqueue, login test, auth checks) manages its
+    // own transaction. Wrapping this method in one transaction would mean a single failing step (caught
+    // here so the rest still runs) leaves the whole transaction marked rollback-only, and the eventual
+    // commit throws UnexpectedRollbackException even though every exception was handled.
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
-    @Transactional
     public Summary runAll(String engagementId, String targetId, String identityId, String actor) {
         Target target = identityLookup.target(engagementId, targetId);
         List<StepResult> steps = new ArrayList<>();
