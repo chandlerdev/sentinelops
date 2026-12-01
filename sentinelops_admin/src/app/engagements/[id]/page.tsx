@@ -82,6 +82,17 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     return () => clearInterval(t);
   }, [ready, busy, id]);
 
+  /** Permanently deletes every finding for THIS engagement only - other engagements are never touched. */
+  async function clearFindings() {
+    if (!window.confirm("Permanently delete ALL findings for this engagement? This cannot be undone.")) return;
+    await run("findings", () => api.clearFindings(id), "All findings for this engagement were deleted.");
+  }
+  /** Permanently deletes every scan run for THIS engagement only - refuses while any scan is queued/running. */
+  async function clearScans() {
+    if (!window.confirm("Permanently delete ALL scan history for this engagement? This cannot be undone.")) return;
+    await run("runs", () => api.clearScans(id), "All scan history for this engagement was deleted.");
+  }
+
   /** Runs an action and shows its result in `section` only (every other message is cleared). */
   async function run(section: Section, fn: () => Promise<any>, success?: string) {
     setNotes({});
@@ -1716,7 +1727,12 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       )}
 
       {/* ---------------- Scans ---------------- */}
-      <Card title="Scans" right={<Btn kind="ghost" small onClick={load}>Refresh</Btn>}>
+      <Card title="Scans" right={
+        <span>
+          <Btn kind="ghost" small onClick={load}>Refresh</Btn>
+          {canDecide(role) && runs.length > 0 && <Btn kind="ghost" small onClick={clearScans}>Clear scans</Btn>}
+        </span>
+      }>
         {runs.length === 0
           ? <Empty>No scans yet.</Empty>
           : runs.map((r) => (
@@ -1814,6 +1830,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 {canWork && <Btn small kind="ghost" onClick={() => { setManualFindingOpen((v) => !v); setNotes({}); }}>Add manual finding</Btn>}
                 <Btn small kind="ghost" onClick={() => run("report", () => api.downloadReport(id, false), "Report downloaded (confirmed findings only).")}>PDF report</Btn>
                 {canWork && <Btn small kind="ghost" onClick={() => run("report", () => api.downloadReport(id, true), "Draft report downloaded, including UNCONFIRMED findings.")}>Draft incl. candidates</Btn>}
+                {canDecide(role) && findings.length > 0 && <Btn small kind="ghost" onClick={clearFindings}>Clear findings</Btn>}
               </span>
             }>
         <p className="help">

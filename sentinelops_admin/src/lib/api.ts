@@ -135,6 +135,9 @@ export const api = {
   validateFinding: (id: string, confirm: boolean, note?: string) => post(`/findings/${id}/validate`, { confirm, note }),
   setFindingStatus: (id: string, status: string, note?: string) => put(`/findings/${id}/status`, { status, note }),
   retestFinding: (id: string) => post(`/findings/${id}/retest`),
+  // Permanently deletes every finding/scan for THIS engagement only - other engagements are never touched.
+  clearFindings: (id: string) => del(`/engagements/${id}/findings`),
+  clearScans: (id: string) => del(`/engagements/${id}/scans`),
   dashboard: () => request<any>("/dashboard"),
   engagementDashboard: (id: string) => request<any>(`/engagements/${id}/dashboard`),
   downloadReport: (id: string, includeCandidates: boolean) =>

@@ -39,4 +39,11 @@ public class ScanController {
     public ScanRunView stop(@PathVariable String runId) {
         return ScanRunView.of(scanService.stop(runId, CurrentUser.email()));
     }
+
+    /** Permanently deletes every scan run for THIS engagement only. Refuses while any run is queued/running. */
+    @DeleteMapping("/engagements/{id}/scans")
+    public ResponseEntity<Void> clearAll(@PathVariable String id) {
+        scanService.clearAll(id, CurrentUser.email());
+        return ResponseEntity.noContent().build();
+    }
 }

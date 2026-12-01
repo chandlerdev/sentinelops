@@ -179,6 +179,22 @@ public class FindingService {
                 f.getTool(), "RETEST");
     }
 
+    /**
+     * Permanently deletes every finding (and its retests) recorded for this engagement — and only this
+     * engagement; other engagements' findings are never touched.
+     */
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @Transactional
+    public int clearAll(String engagementId, String actor) {
+        access.requireEngagement(engagementId);
+        List<Finding> all = findings.findByEngagementId(engagementId);
+        List<String> ids = all.stream().map(Finding::getId).toList();
+        if (!ids.isEmpty()) retests.deleteAll(retests.findByFindingIdIn(ids));
+        findings.deleteAll(all);
+        audit.record(actor, "finding.cleared_all", "Engagement", engagementId, "count=" + all.size());
+        return all.size();
+    }
+
     // ---------------- dashboard ----------------
 
     @Transactional(readOnly = true)

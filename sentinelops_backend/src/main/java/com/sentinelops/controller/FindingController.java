@@ -36,6 +36,13 @@ public class FindingController {
         return service.detail(id);
     }
 
+    /** Permanently deletes every finding for THIS engagement only. */
+    @DeleteMapping("/engagements/{id}/findings")
+    public ResponseEntity<Void> clearAll(@PathVariable String id) {
+        service.clearAll(id, CurrentUser.email());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/engagements/{id}/findings/manual")
     public ResponseEntity<FindingView> createManual(@PathVariable String id, @Valid @RequestBody ManualFindingRequest r) {
         Finding f = service.createManual(id, r.targetId(), r.title(), r.severity(), r.location(),

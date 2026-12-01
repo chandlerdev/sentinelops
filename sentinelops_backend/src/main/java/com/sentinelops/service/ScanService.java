@@ -169,6 +169,25 @@ public class ScanService {
     }
 
     /**
+     * Permanently deletes every scan run recorded for this engagement (and only this engagement — other
+     * engagements are never touched). Refuses while anything is still QUEUED or RUNNING, so an active
+     * worker never loses the run row it is writing results into.
+     */
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @Transactional
+    public int clearAll(String engagementId, String actor) {
+        access.requireEngagement(engagementId);
+        List<ScanRun> all = scanRuns.findByEngagementId(engagementId);
+        boolean busy = all.stream().anyMatch(r -> r.getStatus() == ScanStatus.QUEUED || r.getStatus() == ScanStatus.RUNNING);
+        if (busy) {
+            throw new IllegalStateException("Stop or wait for every queued/running scan before clearing scan history.");
+        }
+        scanRuns.deleteAll(all);
+        audit.record(actor, "scan.cleared_all", "Engagement", engagementId, "count=" + all.size());
+        return all.size();
+    }
+
+    /**
      * Active scanning requires ALL of: the per-engagement active permission, the administrator's global
      * switch, and an explicit ACTIVE request. Anything else is downgraded to PASSIVE.
      */

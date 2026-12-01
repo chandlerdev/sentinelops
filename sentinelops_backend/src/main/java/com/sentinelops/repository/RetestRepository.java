@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface RetestRepository extends JpaRepository<Retest, String> {
     List<Retest> findByFindingIdOrderByTestedAtDesc(String findingId);
+
+    List<Retest> findByFindingIdIn(List<String> findingIds);
 }
