@@ -169,6 +169,14 @@ export const api = {
   runIdorProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/idor-probes/${probeId}/run`),
 
+  // ACC-07: sequential/incremental id enumeration. Own id is read out of the login response - no manual resource id needed.
+  idEnumProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/id-enum-probes`),
+  createIdEnumProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/id-enum-probes`, p),
+  deleteIdEnumProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/id-enum-probes/${probeId}`),
+  runIdEnumProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/id-enum-probes/${probeId}/run`),
+
   // Phase 3: FILE-06 (extension / type bypass on file upload).
   uploadProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/upload-probes`),
   createUploadProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/upload-probes`, p),

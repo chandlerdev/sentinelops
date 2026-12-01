@@ -8,6 +8,7 @@ import com.sentinelops.service.logic.BusinessLogicChecks;
 import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
+import com.sentinelops.service.logic.IdEnumChecks;
 import com.sentinelops.service.logic.IdorChecks;
 import com.sentinelops.service.logic.OtpChecks;
 import com.sentinelops.service.logic.UploadChecks;
@@ -48,6 +49,10 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == IdorChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromIdEnum(IdEnumChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == IdEnumChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         static CheckView fromUpload(UploadChecks.Result r) {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == UploadChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
@@ -81,6 +86,7 @@ public class LogicTestService {
 
     private final TestIdentityService identityLookup;
     private final IdorProbeService idorProbes;
+    private final IdEnumProbeService idEnumProbes;
     private final UploadProbeService uploadProbes;
     private final BusinessLogicProbeService businessProbes;
     private final OtpProbeService otpProbes;
@@ -89,6 +95,7 @@ public class LogicTestService {
     private final SettingsService settings;
     private final AuthSessionChecks authChecks;
     private final IdorChecks idorChecks;
+    private final IdEnumChecks idEnumChecks;
     private final UploadChecks uploadChecks;
     private final BusinessLogicChecks businessChecks;
     private final OtpChecks otpChecks;
@@ -101,15 +108,18 @@ public class LogicTestService {
     private final AppProperties props;
 
     public LogicTestService(TestIdentityService identityLookup, IdorProbeService idorProbes,
-                            UploadProbeService uploadProbes, BusinessLogicProbeService businessProbes,
-                            OtpProbeService otpProbes, DependencyManifestService dependencyManifests,
+                            IdEnumProbeService idEnumProbes, UploadProbeService uploadProbes,
+                            BusinessLogicProbeService businessProbes, OtpProbeService otpProbes,
+                            DependencyManifestService dependencyManifests,
                             AuthorizationGateService gate, SettingsService settings, AuthSessionChecks authChecks,
-                            IdorChecks idorChecks, UploadChecks uploadChecks, BusinessLogicChecks businessChecks,
+                            IdorChecks idorChecks, IdEnumChecks idEnumChecks, UploadChecks uploadChecks,
+                            BusinessLogicChecks businessChecks,
                             OtpChecks otpChecks, DnsHygieneChecks dnsHygieneChecks,
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
                             ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props) {
         this.identityLookup = identityLookup;
         this.idorProbes = idorProbes;
+        this.idEnumProbes = idEnumProbes;
         this.uploadProbes = uploadProbes;
         this.businessProbes = businessProbes;
         this.otpProbes = otpProbes;
@@ -118,6 +128,7 @@ public class LogicTestService {
         this.settings = settings;
         this.authChecks = authChecks;
         this.idorChecks = idorChecks;
+        this.idEnumChecks = idEnumChecks;
         this.uploadChecks = uploadChecks;
         this.businessChecks = businessChecks;
         this.otpChecks = otpChecks;
@@ -273,6 +284,37 @@ public class LogicTestService {
                 "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
 
         return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdor).toList(), toRecord.size());
+    }
+
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runIdEnumCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = identityLookup.target(engagementId, targetId);
+        IdEnumProbe p = idEnumProbes.probe(targetId, probeId);
+        TestIdentity identity = identityLookup.identity(targetId, p.getIdentityId());
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.id_enum_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        SecretBox box = new SecretBox(props.getSecurity().getSecretKey());
+        String pw = box.decrypt(identity.getEncPassword());
+        IdEnumChecks.Result r = idEnumChecks.checkSequentialIds(identity, pw, p.getIdPath(), p.getUrlTemplate(), p.getIdRange());
+        List<IdEnumChecks.Result> raw = List.of(r);
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        if (r.verdict() == IdEnumChecks.Verdict.VULNERABLE) {
+            toRecord.add(new NormalizedFinding("idenum-" + r.checkId().toLowerCase(), r.title(), r.severity(),
+                    p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "idenum-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "idenum-logic", ScanMode.ACTIVE, toRecord, actor, "logic.id_enum_check",
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdEnum).toList(), toRecord.size());
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")

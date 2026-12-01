@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "upload" | "business" | "otp" | "deps" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -302,6 +302,53 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       setIdorResult({ ...idorResult, [probeId]: { error: e.message } });
     } finally {
       setIdorBusy(null);
+    }
+  }
+
+  // ---- Id enumeration probes (ACC-07): ONE identity, own id read out of its login response ----
+  const [idEnumProbesList, setIdEnumProbesList] = useState<any[]>([]);
+  const blankIdEnum = { label: "", urlTemplate: "", identityId: "", idPath: "", idRange: 2 };
+  const [idEnumForm, setIdEnumForm] = useState(blankIdEnum);
+  const vIdEnum = useValidation();
+  const [idEnumResult, setIdEnumResult] = useState<Record<string, any>>({});
+  const [idEnumBusy, setIdEnumBusy] = useState<string | null>(null);
+  async function openIdEnum(t: any) {
+    setPanel({ targetId: t.id, kind: "idenum" });
+    setIdEnumForm({ ...blankIdEnum, urlTemplate: t.baseUrl ? t.baseUrl.replace(/\/$/, "") + "/api/resource/{id}" : `https://${t.value}/api/resource/{id}` });
+    setIdEnumResult({});
+    try {
+      const [probesList, idsList] = await Promise.all([api.idEnumProbes(id, t.id), api.testIdentities(id, t.id)]);
+      setIdEnumProbesList(probesList);
+      setIdentities(idsList);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addIdEnum(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vIdEnum.check({
+      label: { label: "Label", value: idEnumForm.label },
+      urlTemplate: { label: "URL template", value: idEnumForm.urlTemplate },
+      identityId: { label: "Identity", value: idEnumForm.identityId },
+      idPath: { label: "Id path", value: idEnumForm.idPath },
+    })) return;
+    const r = await run("panel", () => api.createIdEnumProbe(id, t.id, { ...idEnumForm, idRange: Number(idEnumForm.idRange) }), "Id enumeration probe saved.");
+    if (r) { setIdEnumForm({ ...blankIdEnum, urlTemplate: idEnumForm.urlTemplate }); setIdEnumProbesList(await api.idEnumProbes(id, t.id)); }
+  }
+  async function removeIdEnum(t: any, probeId: string) {
+    await run("panel", () => api.deleteIdEnumProbe(id, t.id, probeId), "Id enumeration probe removed.");
+    setIdEnumProbesList(await api.idEnumProbes(id, t.id));
+  }
+  async function runIdEnum(t: any, probeId: string) {
+    setNotes({});
+    setIdEnumBusy(probeId);
+    try {
+      const r = await api.runIdEnumProbe(id, t.id, probeId);
+      setIdEnumResult({ ...idEnumResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setIdEnumResult({ ...idEnumResult, [probeId]: { error: e.message } });
+    } finally {
+      setIdEnumBusy(null);
     }
   }
 
@@ -631,6 +678,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</Btn>}
@@ -939,6 +987,89 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     )}
                     <div style={mr}>
                       <Btn type="submit" small disabled={!idorForm.label.trim() || !idorForm.urlTemplate.trim() || !idorForm.identityAId || !idorForm.resourceIdA.trim() || !idorForm.identityBId || !idorForm.resourceIdB.trim() || ((idorForm.method === "PUT" || idorForm.method === "POST") && !idorForm.bodyTemplate.trim())}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "idenum" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Sequential/incremental id enumeration (ACC-07).</b> Pick ONE test identity — no manual resource id
+                    needed. The engine logs in, reads that identity&apos;s <b>own</b> id straight out of the login response
+                    at the dot-path you give (e.g. a customer id or user id that was leaking in the response), then
+                    tries nearby ids (own id &plusmn; 1..range) with the <b>same</b> session to see whether another
+                    customer&apos;s data comes back. Needs at least one test identity (see &quot;Test identities&quot; above)
+                    and a signed authorization that allows ACTIVE and authenticated testing.
+                  </p>
+                  {identities.length === 0 && (
+                    <p style={{ color: colors.warn, margin: "0 0 10px" }}>Add a test identity first.</p>
+                  )}
+                  {idEnumProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No id enumeration probes yet.</p>}
+                  {idEnumProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.urlTemplate}</span>
+                      <div style={{ color: colors.muted, fontSize: 12 }}>
+                        {identities.find((x) => x.id === pr.identityId)?.label || pr.identityId} · id path &quot;{pr.idPath}&quot; · range &plusmn;{pr.idRange}
+                      </div>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={idEnumBusy === pr.id} onClick={() => runIdEnum(t, pr.id)}>
+                          {idEnumBusy === pr.id ? "Running…" : "Run sequential id check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeIdEnum(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {idEnumResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {idEnumResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{idEnumResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {idEnumResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {idEnumResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {idEnumResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addIdEnum(e, t)} noValidate className="sep">
+                    <strong>Add an id enumeration probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vIdEnum.errors.label} hint="e.g. Customer detail">
+                        <input value={idEnumForm.label} onChange={(e) => { setIdEnumForm({ ...idEnumForm, label: e.target.value }); vIdEnum.clear("label"); }} />
+                      </Field>
+                      <Field label="URL template" required error={vIdEnum.errors.urlTemplate} hint={'Must contain "{id}" exactly once, on this target\'s own host'}>
+                        <input value={idEnumForm.urlTemplate} onChange={(e) => { setIdEnumForm({ ...idEnumForm, urlTemplate: e.target.value }); vIdEnum.clear("urlTemplate"); }} />
+                      </Field>
+                      <Field label="Identity" required error={vIdEnum.errors.identityId}>
+                        <select value={idEnumForm.identityId} onChange={(e) => { setIdEnumForm({ ...idEnumForm, identityId: e.target.value }); vIdEnum.clear("identityId"); }}>
+                          <option value="">Select…</option>
+                          {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Id path" required error={vIdEnum.errors.idPath} hint={'Dot-path to this identity’s OWN id in the login response, e.g. "data.customer.id"'}>
+                        <input value={idEnumForm.idPath} onChange={(e) => { setIdEnumForm({ ...idEnumForm, idPath: e.target.value }); vIdEnum.clear("idPath"); }} />
+                      </Field>
+                      <Field label="Range" hint="How far above/below the own id to try (1-10)">
+                        <input type="number" min={1} max={10} value={idEnumForm.idRange}
+                               onChange={(e) => setIdEnumForm({ ...idEnumForm, idRange: Number(e.target.value) })} />
+                      </Field>
+                    </Grid>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!idEnumForm.label.trim() || !idEnumForm.urlTemplate.trim() || !idEnumForm.identityId || !idEnumForm.idPath.trim()}>Save probe</Btn>
                     </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
@@ -1680,7 +1811,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </select>
           <select style={{ width: 140 }} value={fFilter.tool || ""} onChange={(e) => setFFilter({ ...fFilter, tool: e.target.value || undefined })}>
             <option value="">All tools</option>
-            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
+            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "idenum-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         {findings.length === 0

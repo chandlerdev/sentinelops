@@ -8,6 +8,7 @@ import com.sentinelops.service.logic.BusinessLogicChecks;
 import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
+import com.sentinelops.service.logic.IdEnumChecks;
 import com.sentinelops.service.logic.IdorChecks;
 import com.sentinelops.service.logic.LoginFlowRunner;
 import com.sentinelops.service.logic.OtpChecks;
@@ -114,13 +115,14 @@ class LogicTestServiceTest {
         var uploadProbeService = new UploadProbeService(uploadRepo, identityService, mock(AuditService.class));
         var businessProbeService = new BusinessLogicProbeService(businessRepo, identityService, mock(AuditService.class));
         var otpProbeService = new OtpProbeService(mock(OtpProbeRepository.class), identityService, mock(AuditService.class));
+        var idEnumProbeService = new IdEnumProbeService(mock(IdEnumProbeRepository.class), identityService, mock(AuditService.class));
         var targets = mock(TargetRepository.class);
         when(targets.findById("t1")).thenReturn(Optional.of(t));
         var dependencyManifestService = new DependencyManifestService(dependencyRepo, targets, mock(AccessService.class), mock(AuditService.class));
-        return new LogicTestService(identityService, idorProbeService, uploadProbeService, businessProbeService,
-                otpProbeService, dependencyManifestService, gate, settings, authChecks, idorChecks, uploadChecks,
-                businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks, dependencyChecks,
-                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
+        return new LogicTestService(identityService, idorProbeService, idEnumProbeService, uploadProbeService,
+                businessProbeService, otpProbeService, dependencyManifestService, gate, settings, authChecks, idorChecks,
+                mock(IdEnumChecks.class), uploadChecks, businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks,
+                dependencyChecks, realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
     }
 
     private static AuthorizationGateService.GateResult allowed(Authorization a, Target t) {

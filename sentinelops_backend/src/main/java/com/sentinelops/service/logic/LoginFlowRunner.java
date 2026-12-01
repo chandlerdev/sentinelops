@@ -19,11 +19,36 @@ public class LoginFlowRunner {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** {@code sessionValue} is the bearer token or the raw Set-Cookie value; null when none was captured. */
-    public record LoginOutcome(boolean success, int httpStatus, boolean sessionCaptured, String sessionValue, String detail) {
+    /** {@code sessionValue} is the bearer token or the raw Set-Cookie value; null when none was captured.
+     *  {@code rawBody} is the raw login response body (null for a cookie session, or when the request itself
+     *  failed), so a caller can pull a FURTHER field out of it (e.g. the identity's own customer/user id). */
+    public record LoginOutcome(boolean success, int httpStatus, boolean sessionCaptured, String sessionValue,
+                               String detail, String rawBody) {
+        public LoginOutcome(boolean success, int httpStatus, boolean sessionCaptured, String sessionValue, String detail) {
+            this(success, httpStatus, sessionCaptured, sessionValue, detail, null);
+        }
         public static LoginOutcome failed(int status, String detail) {
             return new LoginOutcome(false, status, false, null, detail);
         }
+    }
+
+    /** Reads a dot-path (e.g. "data.customer.id") out of a JSON body; null if the body isn't JSON, the path
+     *  doesn't resolve, or it isn't a plain text/number value. */
+    public static String extractField(String jsonBody, String dotPath) {
+        if (jsonBody == null || dotPath == null || dotPath.isBlank()) return null;
+        JsonNode node;
+        try {
+            node = JSON.readTree(jsonBody);
+        } catch (Exception ex) {
+            return null;
+        }
+        for (String part : dotPath.split("\\.")) {
+            if (part.isBlank()) continue;
+            node = node.path(part);
+        }
+        if (node.isTextual()) return node.asText().isBlank() ? null : node.asText();
+        if (node.isNumber()) return node.asText();
+        return null;
     }
 
     private final LoginHttpClient http;
@@ -62,7 +87,7 @@ public class LoginFlowRunner {
                         "Login succeeded (HTTP " + res.status() + ") but no Set-Cookie header was returned.");
             }
             return new LoginOutcome(true, res.status(), true, setCookie.get(0),
-                    "Login succeeded and a session cookie was captured.");
+                    "Login succeeded and a session cookie was captured.", res.body());
         }
 
         // HEADER_BEARER: pull the token out of the JSON body at the configured dot-path.
@@ -80,8 +105,9 @@ public class LoginFlowRunner {
         }
         if (!node.isTextual() || node.asText().isBlank()) {
             return new LoginOutcome(false, res.status(), false, null,
-                    "Login succeeded (HTTP " + res.status() + ") but no token was found at \"" + path + "\" in the response.");
+                    "Login succeeded (HTTP " + res.status() + ") but no token was found at \"" + path + "\" in the response.",
+                    res.body());
         }
-        return new LoginOutcome(true, res.status(), true, node.asText(), "Login succeeded and a token was captured.");
+        return new LoginOutcome(true, res.status(), true, node.asText(), "Login succeeded and a token was captured.", res.body());
     }
 }
