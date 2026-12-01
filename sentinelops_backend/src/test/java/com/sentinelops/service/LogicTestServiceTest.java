@@ -237,7 +237,7 @@ class LogicTestServiceTest {
     // ---------------- Phase 2: IDOR checks ----------------
 
     private IdorProbe probe(SecretBox box, TestIdentity a, TestIdentity b) {
-        return new IdorProbe("p1", "t1", "Order detail", "https://app.example.com/api/orders/{id}",
+        return new IdorProbe("p1", "t1", "Order detail", "https://app.example.com/api/orders/{id}", "GET", null,
                 a.getId(), "101", b.getId(), "102", "tess");
     }
 
@@ -278,7 +278,7 @@ class LogicTestServiceTest {
         when(settings.isActiveScanningEnabled()).thenReturn(true);
 
         var idorChecks = mock(IdorChecks.class);
-        when(idorChecks.checkCrossAccess(any(), any(), eq("101"), any(), any(), eq("102"), any())).thenReturn(List.of(
+        when(idorChecks.checkCrossAccess(any(), any(), eq("101"), any(), any(), eq("102"), any(), any(), any())).thenReturn(List.of(
                 new IdorChecks.Result("ACC-01a", "User B can read User A's resource (IDOR)", IdorChecks.Verdict.VULNERABLE,
                         Severity.HIGH, "https://app.example.com/api/orders/101", "B read A's order", "check ownership"),
                 new IdorChecks.Result("ACC-01b", "User A can read User B's resource (IDOR)", IdorChecks.Verdict.NOT_VULNERABLE,

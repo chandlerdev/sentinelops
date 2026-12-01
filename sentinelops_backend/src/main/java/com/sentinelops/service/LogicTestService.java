@@ -257,7 +257,8 @@ public class LogicTestService {
         SecretBox box = new SecretBox(props.getSecurity().getSecretKey());
         String pwA = box.decrypt(a.getEncPassword());
         String pwB = box.decrypt(b.getEncPassword());
-        List<IdorChecks.Result> raw = idorChecks.checkCrossAccess(a, pwA, p.getResourceIdA(), b, pwB, p.getResourceIdB(), p.getUrlTemplate());
+        List<IdorChecks.Result> raw = idorChecks.checkCrossAccess(a, pwA, p.getResourceIdA(), b, pwB, p.getResourceIdB(),
+                p.getUrlTemplate(), p.getMethod(), p.getBodyTemplate());
 
         List<NormalizedFinding> toRecord = new ArrayList<>();
         for (var r : raw) {

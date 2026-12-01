@@ -35,6 +35,11 @@ public final class FindingDtos {
 
     public record ValidateRequest(boolean confirm, @Size(max = 1000) String note) {}
 
+    /** A finding a tester adds by hand (manual review found it; no scanner/probe produced it). */
+    public record ManualFindingRequest(String targetId, @NotNull @Size(min = 1, max = 512) String title,
+                                       @NotNull Severity severity, @Size(max = 1024) String location,
+                                       @Size(max = 8000) String description, @Size(max = 8000) String remediation) {}
+
     public record StatusRequest(@NotNull FindingStatus status, @Size(max = 1000) String note) {}
 
     /** Counts for one engagement. "open" = OPEN, IN_PROGRESS, RETEST_FAIL. */

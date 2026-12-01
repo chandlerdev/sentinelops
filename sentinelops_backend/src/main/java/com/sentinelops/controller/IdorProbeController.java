@@ -34,8 +34,8 @@ public class IdorProbeController {
     @PostMapping
     public ResponseEntity<IdorProbeService.View> create(@PathVariable String id, @PathVariable String tid,
                                                         @Valid @RequestBody IdorProbeRequest r) {
-        var v = probes.create(id, tid, r.label(), r.urlTemplate(), r.identityAId(), r.resourceIdA(),
-                r.identityBId(), r.resourceIdB(), CurrentUser.email());
+        var v = probes.create(id, tid, r.label(), r.urlTemplate(), r.method(), r.bodyTemplate(), r.identityAId(),
+                r.resourceIdA(), r.identityBId(), r.resourceIdB(), CurrentUser.email());
         return ResponseEntity.status(201).body(v);
     }
 

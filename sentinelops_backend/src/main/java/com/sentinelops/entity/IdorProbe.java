@@ -25,6 +25,15 @@ public class IdorProbe {
     @Column(name = "url_template", nullable = false, length = 512)
     private String urlTemplate;
 
+    /** GET = read-only cross-account check (default). PUT/POST/DELETE = does one account's session let it
+     *  MODIFY another account's resource (e.g. another user's cart), not just read it. */
+    @Column(nullable = false, length = 8)
+    private String method = "GET";
+
+    /** JSON body sent with a PUT/POST write check; unused (and null) for GET/DELETE. */
+    @Column(name = "body_template", columnDefinition = "TEXT")
+    private String bodyTemplate;
+
     @Column(name = "identity_a_id", nullable = false, length = 36)
     private String identityAId;
 
@@ -45,12 +54,14 @@ public class IdorProbe {
 
     protected IdorProbe() {}
 
-    public IdorProbe(String id, String targetId, String label, String urlTemplate, String identityAId,
-                     String resourceIdA, String identityBId, String resourceIdB, String createdBy) {
+    public IdorProbe(String id, String targetId, String label, String urlTemplate, String method, String bodyTemplate,
+                     String identityAId, String resourceIdA, String identityBId, String resourceIdB, String createdBy) {
         this.id = id;
         this.targetId = targetId;
         this.label = label;
         this.urlTemplate = urlTemplate;
+        this.method = method;
+        this.bodyTemplate = bodyTemplate;
         this.identityAId = identityAId;
         this.resourceIdA = resourceIdA;
         this.identityBId = identityBId;
@@ -62,6 +73,8 @@ public class IdorProbe {
     public String getTargetId() { return targetId; }
     public String getLabel() { return label; }
     public String getUrlTemplate() { return urlTemplate; }
+    public String getMethod() { return method; }
+    public String getBodyTemplate() { return bodyTemplate; }
     public String getIdentityAId() { return identityAId; }
     public String getResourceIdA() { return resourceIdA; }
     public String getIdentityBId() { return identityBId; }

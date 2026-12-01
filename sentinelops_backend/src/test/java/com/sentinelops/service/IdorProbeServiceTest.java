@@ -42,7 +42,7 @@ class IdorProbeServiceTest {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         TestIdentity a = identity("ia"), b = identity("ib");
         var svc = service(t, a, b);
-        var view = svc.create("e1", "t1", "Order detail", "https://app.example.com/api/orders/{id}",
+        var view = svc.create("e1", "t1", "Order detail", "https://app.example.com/api/orders/{id}", "GET", null,
                 "ia", "101", "ib", "102", "tess");
         assertEquals("Order detail", view.label());
         assertEquals("https://app.example.com/api/orders/{id}", view.urlTemplate());
@@ -54,9 +54,9 @@ class IdorProbeServiceTest {
         TestIdentity a = identity("ia"), b = identity("ib");
         var svc = service(t, a, b);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://app.example.com/api/orders", "ia", "101", "ib", "102", "tess"));
+                "https://app.example.com/api/orders", "GET", null, "ia", "101", "ib", "102", "tess"));
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://app.example.com/api/{id}/{id}", "ia", "101", "ib", "102", "tess"));
+                "https://app.example.com/api/{id}/{id}", "GET", null, "ia", "101", "ib", "102", "tess"));
     }
 
     @Test
@@ -65,7 +65,7 @@ class IdorProbeServiceTest {
         TestIdentity a = identity("ia"), b = identity("ib");
         var svc = service(t, a, b);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://evil.example.org/api/orders/{id}", "ia", "101", "ib", "102", "tess"));
+                "https://evil.example.org/api/orders/{id}", "GET", null, "ia", "101", "ib", "102", "tess"));
     }
 
     @Test
@@ -74,7 +74,7 @@ class IdorProbeServiceTest {
         TestIdentity a = identity("ia");
         var svc = service(t, a);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://app.example.com/api/orders/{id}", "ia", "101", "ia", "102", "tess"));
+                "https://app.example.com/api/orders/{id}", "GET", null, "ia", "101", "ia", "102", "tess"));
     }
 
     @Test
@@ -83,7 +83,7 @@ class IdorProbeServiceTest {
         TestIdentity a = identity("ia"), b = identity("ib");
         var svc = service(t, a, b);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://app.example.com/api/orders/{id}", "ia", "101", "ib", "101", "tess"));
+                "https://app.example.com/api/orders/{id}", "GET", null, "ia", "101", "ib", "101", "tess"));
     }
 
     @Test
@@ -93,7 +93,7 @@ class IdorProbeServiceTest {
         var svc = service(t, a, b);
         for (String bad : new String[] {"101/../102", "101 102", "101;id", ""}) {
             assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                    "https://app.example.com/api/orders/{id}", "ia", bad, "ib", "102", "tess"), bad);
+                    "https://app.example.com/api/orders/{id}", "GET", null, "ia", bad, "ib", "102", "tess"), bad);
         }
     }
 
@@ -102,6 +102,6 @@ class IdorProbeServiceTest {
         Target t = new Target("t1", "e1", TargetKind.CIDR, "203.0.113.0/28", "tess");
         var svc = service(t);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "L",
-                "https://app.example.com/api/orders/{id}", "ia", "101", "ib", "102", "tess"));
+                "https://app.example.com/api/orders/{id}", "GET", null, "ia", "101", "ib", "102", "tess"));
     }
 }

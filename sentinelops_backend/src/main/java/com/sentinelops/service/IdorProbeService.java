@@ -26,13 +26,15 @@ public class IdorProbeService {
 
     private static final Pattern LABEL = Pattern.compile("^[A-Za-z0-9 ._-]{1,64}$");
     private static final Pattern RESOURCE_ID = Pattern.compile("^[A-Za-z0-9_-]{1,128}$");
+    private static final java.util.Set<String> METHODS = java.util.Set.of("GET", "PUT", "POST", "DELETE");
 
-    public record View(String id, String targetId, String label, String urlTemplate,
+    public record View(String id, String targetId, String label, String urlTemplate, String method, String bodyTemplate,
                        String identityAId, String resourceIdA, String identityBId, String resourceIdB,
                        String createdBy, Instant createdAt) {
         static View from(IdorProbe p) {
-            return new View(p.getId(), p.getTargetId(), p.getLabel(), p.getUrlTemplate(), p.getIdentityAId(),
-                    p.getResourceIdA(), p.getIdentityBId(), p.getResourceIdB(), p.getCreatedBy(), p.getCreatedAt());
+            return new View(p.getId(), p.getTargetId(), p.getLabel(), p.getUrlTemplate(), p.getMethod(),
+                    p.getBodyTemplate(), p.getIdentityAId(), p.getResourceIdA(), p.getIdentityBId(),
+                    p.getResourceIdB(), p.getCreatedBy(), p.getCreatedAt());
         }
     }
 
@@ -54,8 +56,9 @@ public class IdorProbeService {
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
     @Transactional
-    public View create(String engagementId, String targetId, String label, String urlTemplate, String identityAId,
-                       String resourceIdA, String identityBId, String resourceIdB, String actor) {
+    public View create(String engagementId, String targetId, String label, String urlTemplate, String method,
+                       String bodyTemplate, String identityAId, String resourceIdA, String identityBId,
+                       String resourceIdB, String actor) {
         Target t = identities.target(engagementId, targetId);
         if (t.getKind() == TargetKind.CIDR) throw new IllegalArgumentException("A range cannot hold an IDOR probe.");
 
@@ -66,6 +69,14 @@ public class IdorProbeService {
         String template = urlTemplate.trim();
         if (countOccurrences(template, "{id}") != 1) {
             throw new IllegalArgumentException("The URL template must contain the placeholder \"{id}\" exactly once.");
+        }
+        String m = (method == null || method.isBlank()) ? "GET" : method.trim().toUpperCase();
+        if (!METHODS.contains(m)) throw new IllegalArgumentException("Method must be one of " + METHODS + ".");
+        if ("GET".equals(m) && bodyTemplate != null && !bodyTemplate.isBlank()) {
+            throw new IllegalArgumentException("A GET (read) probe does not take a request body.");
+        }
+        if (("PUT".equals(m) || "POST".equals(m)) && (bodyTemplate == null || bodyTemplate.isBlank())) {
+            throw new IllegalArgumentException("A " + m + " (write) probe needs a JSON request body.");
         }
         String host;
         try {
@@ -89,10 +100,12 @@ public class IdorProbeService {
             throw new IllegalArgumentException("The two resource ids must be different (otherwise there is nothing to cross-check).");
         }
 
-        IdorProbe p = new IdorProbe(UUID.randomUUID().toString(), targetId, label.trim(), template,
-                a.getId(), resourceIdA, b.getId(), resourceIdB, actor);
+        String storedBody = ("GET".equals(m) || bodyTemplate == null || bodyTemplate.isBlank()) ? null : bodyTemplate.trim();
+        IdorProbe p = new IdorProbe(UUID.randomUUID().toString(), targetId, label.trim(), template, m,
+                storedBody, a.getId(), resourceIdA, b.getId(), resourceIdB, actor);
         probes.save(p);
-        audit.record(actor, "idor_probe.created", "Target", targetId, "label=" + p.getLabel() + " template=" + template);
+        audit.record(actor, "idor_probe.created", "Target", targetId,
+                "label=" + p.getLabel() + " method=" + m + " template=" + template);
         return View.from(p);
     }
 

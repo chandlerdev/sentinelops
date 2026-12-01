@@ -1,6 +1,7 @@
 package com.sentinelops.controller;
 
 import com.sentinelops.dto.FindingDtos.*;
+import com.sentinelops.entity.Finding;
 import com.sentinelops.entity.FindingStatus;
 import com.sentinelops.entity.Severity;
 import com.sentinelops.service.FindingService;
@@ -33,6 +34,13 @@ public class FindingController {
     @GetMapping("/findings/{id}")
     public FindingDetail detail(@PathVariable String id) {
         return service.detail(id);
+    }
+
+    @PostMapping("/engagements/{id}/findings/manual")
+    public ResponseEntity<FindingView> createManual(@PathVariable String id, @Valid @RequestBody ManualFindingRequest r) {
+        Finding f = service.createManual(id, r.targetId(), r.title(), r.severity(), r.location(),
+                r.description(), r.remediation(), CurrentUser.email());
+        return ResponseEntity.status(201).body(FindingView.from(f));
     }
 
     @PostMapping("/findings/{id}/validate")

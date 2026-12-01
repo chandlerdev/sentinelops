@@ -36,6 +36,11 @@ public class JdkOtpHttpClient implements OtpHttpClient {
         String m = method == null ? "POST" : method.toUpperCase();
         if ("GET".equals(m)) {
             b.GET();
+        } else if ("DELETE".equals(m)) {
+            b.method("DELETE", jsonBody == null || jsonBody.isBlank()
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+            if (jsonBody != null && !jsonBody.isBlank()) b.header("Content-Type", "application/json");
         } else {
             b.header("Content-Type", "application/json");
             b.method("PUT".equals(m) ? "PUT" : "POST",

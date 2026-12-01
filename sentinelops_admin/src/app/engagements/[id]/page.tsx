@@ -9,10 +9,12 @@ import {
 } from "@/components/ui";
 
 const METHODS = ["WEB", "API", "NETWORK", "TLS"];
+// Only WEB/API scans branch on ACTIVE vs PASSIVE; TLS (testssl) and NETWORK (nmap) ignore mode entirely.
+const MODE_MATTERS = (category: string) => category === "WEB" || category === "API";
 const toIso = (local: string) => (local ? new Date(local).toISOString() : "");
 
 // Where a message is shown. Each section of the page has its own, right under the button that caused it.
-type Section = "register" | "panel" | "auth" | "authForm" | "scan" | "runs" | "schedList" | "sched" | "report" | "findings";
+type Section = "register" | "panel" | "auth" | "authForm" | "scan" | "runs" | "schedList" | "sched" | "report" | "findings" | "manualFinding";
 type Note = { err?: string | null; ok?: string | null };
 
 // Values for our own practice target (OWASP Juice Shop in Docker, see lab/docker-compose.yml).
@@ -27,6 +29,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [auths, setAuths] = useState<any[]>([]);
   const [findings, setFindings] = useState<any[]>([]);
   const [fFilter, setFFilter] = useState<{ severity?: string; status?: string; tool?: string }>({});
+  const blankManualFinding = { targetId: "", title: "", severity: "MEDIUM", location: "", description: "", remediation: "" };
+  const [manualFindingForm, setManualFindingForm] = useState(blankManualFinding);
+  const [manualFindingOpen, setManualFindingOpen] = useState(false);
+  const vMf = useValidation();
   const [dash, setDash] = useState<any>(null);
   const [scheds, setScheds] = useState<any[]>([]);
   const [sForm, setSForm] = useState({ targetId: "", category: "WEB", mode: "PASSIVE", intervalDays: 7 });
@@ -252,7 +258,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
 
   // ---- IDOR probes (Phase 2 of the logic-testing engine; see PENTEST_COVERAGE_PLAN.md) ----
   const [idorProbesList, setIdorProbesList] = useState<any[]>([]);
-  const blankIdor = { label: "", urlTemplate: "", identityAId: "", resourceIdA: "", identityBId: "", resourceIdB: "" };
+  const blankIdor = { label: "", urlTemplate: "", method: "GET", bodyTemplate: "", identityAId: "", resourceIdA: "", identityBId: "", resourceIdB: "" };
   const [idorForm, setIdorForm] = useState(blankIdor);
   const vIdor = useValidation();
   const [idorResult, setIdorResult] = useState<Record<string, any>>({});
@@ -837,11 +843,13 @@ export default function EngagementDetail({ params }: { params: { id: string } })
               {panel.kind === "idor" && (
                 <div style={{ marginTop: 10, fontSize: 13 }}>
                   <p className="help">
-                    <b>Authorization / IDOR check (ACC-01, ACC-05).</b> Pick two test identities and, for each, the id of a
-                    resource they own on this target (for example two different order numbers). The engine logs in as
-                    each one, confirms they can read their own resource, then tries each one&apos;s id with the <b>other</b>&apos;s
-                    session — the classic cross-account object check. Needs at least two test identities (see
-                    &quot;Test identities&quot; above) and a signed authorization that allows ACTIVE and authenticated testing.
+                    <b>Authorization / IDOR check (ACC-01, ACC-05, ACC-06).</b> Pick two test identities and, for each, the id of a
+                    resource they own on this target (for example two different order numbers, or a cart id). The engine logs in as
+                    each one, confirms they can access their own resource, then tries each one&apos;s id with the <b>other</b>&apos;s
+                    session — the classic cross-account object check. <b>Method GET</b> checks whether it can be <b>read</b>; <b>PUT/POST/DELETE</b>
+                    checks whether it can be <b>modified or deleted</b> (e.g. adding/removing items in another user&apos;s cart). Needs at
+                    least two test identities (see &quot;Test identities&quot; above) and a signed authorization that allows ACTIVE and
+                    authenticated testing. Use disposable test accounts only — a write probe really performs the write.
                   </p>
                   {identities.length < 2 && (
                     <p style={{ color: colors.warn, margin: "0 0 10px" }}>Add at least two test identities first.</p>
@@ -849,7 +857,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                   {idorProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No IDOR probes yet.</p>}
                   {idorProbesList.map((pr) => (
                     <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
-                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.urlTemplate}</span>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.method || "GET"} {pr.urlTemplate}</span>
                       <div style={{ color: colors.muted, fontSize: 12 }}>
                         A: {identities.find((x) => x.id === pr.identityAId)?.label || pr.identityAId} (id {pr.resourceIdA}) ·
                         {" "}B: {identities.find((x) => x.id === pr.identityBId)?.label || pr.identityBId} (id {pr.resourceIdB})
@@ -896,6 +904,14 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       <Field label="URL template" required error={vIdor.errors.urlTemplate} hint={'Must contain "{id}" exactly once, on this target\'s own host'}>
                         <input value={idorForm.urlTemplate} onChange={(e) => { setIdorForm({ ...idorForm, urlTemplate: e.target.value }); vIdor.clear("urlTemplate"); }} />
                       </Field>
+                      <Field label="Method" hint="GET = can read the other account's resource. PUT/POST/DELETE = can it be MODIFIED (e.g. another user's cart)?">
+                        <select value={idorForm.method} onChange={(e) => setIdorForm({ ...idorForm, method: e.target.value })}>
+                          <option value="GET">GET (read)</option>
+                          <option value="PUT">PUT (write)</option>
+                          <option value="POST">POST (write)</option>
+                          <option value="DELETE">DELETE (write)</option>
+                        </select>
+                      </Field>
                       <Field label="Identity A" required error={vIdor.errors.identityAId}>
                         <select value={idorForm.identityAId} onChange={(e) => { setIdorForm({ ...idorForm, identityAId: e.target.value }); vIdor.clear("identityAId"); }}>
                           <option value="">Select…</option>
@@ -915,8 +931,14 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         <input value={idorForm.resourceIdB} onChange={(e) => { setIdorForm({ ...idorForm, resourceIdB: e.target.value }); vIdor.clear("resourceIdB"); }} />
                       </Field>
                     </Grid>
+                    {(idorForm.method === "PUT" || idorForm.method === "POST") && (
+                      <Field label="Request body (JSON)" hint='Sent with every PUT/POST, e.g. {"quantity": 2}'>
+                        <textarea rows={3} style={{ width: "100%" }} value={idorForm.bodyTemplate}
+                                  onChange={(e) => setIdorForm({ ...idorForm, bodyTemplate: e.target.value })} />
+                      </Field>
+                    )}
                     <div style={mr}>
-                      <Btn type="submit" small disabled={!idorForm.label.trim() || !idorForm.urlTemplate.trim() || !idorForm.identityAId || !idorForm.resourceIdA.trim() || !idorForm.identityBId || !idorForm.resourceIdB.trim()}>Save probe</Btn>
+                      <Btn type="submit" small disabled={!idorForm.label.trim() || !idorForm.urlTemplate.trim() || !idorForm.identityAId || !idorForm.resourceIdA.trim() || !idorForm.identityBId || !idorForm.resourceIdB.trim() || ((idorForm.method === "PUT" || idorForm.method === "POST") && !idorForm.bodyTemplate.trim())}>Save probe</Btn>
                     </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
@@ -1259,12 +1281,17 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 <div style={{ marginTop: 10, fontSize: 13 }}>
                   <p className="help">Dry run: asks the authorization gate exactly what a real scan would ask. Nothing is scanned.</p>
                   <div className="row">
-                    <select style={{ width: 140 }} value={gate.category} onChange={(e) => setGate({ ...gate, category: e.target.value })}>
+                    <select style={{ width: 140 }} value={gate.category} onChange={(e) => {
+                      const category = e.target.value;
+                      setGate({ ...gate, category, mode: MODE_MATTERS(category) ? gate.mode : "PASSIVE" });
+                    }}>
                       {METHODS.map((m) => <option key={m}>{m}</option>)}
                     </select>
-                    <select style={{ width: 140 }} value={gate.mode} onChange={(e) => setGate({ ...gate, mode: e.target.value })}>
-                      <option>PASSIVE</option><option>ACTIVE</option>
-                    </select>
+                    {MODE_MATTERS(gate.category) && (
+                      <select style={{ width: 140 }} value={gate.mode} onChange={(e) => setGate({ ...gate, mode: e.target.value })}>
+                        <option>PASSIVE</option><option>ACTIVE</option>
+                      </select>
+                    )}
                     <span>
                       <Btn small onClick={() => doGate(t)}>Check gate</Btn>
                       <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn>
@@ -1461,18 +1488,23 @@ export default function EngagementDetail({ params }: { params: { id: string } })
               </div>
               <div style={{ width: 130 }}>
                 <Field label="Method">
-                  <select value={scan.category} onChange={(e) => setScan({ ...scan, category: e.target.value })}>
+                  <select value={scan.category} onChange={(e) => {
+                    const category = e.target.value;
+                    setScan({ ...scan, category, mode: MODE_MATTERS(category) ? scan.mode : "PASSIVE" });
+                  }}>
                     {METHODS.map((m) => <option key={m}>{m}</option>)}
                   </select>
                 </Field>
               </div>
-              <div style={{ width: 130 }}>
-                <Field label="Mode">
-                  <select value={scan.mode} onChange={(e) => setScan({ ...scan, mode: e.target.value })}>
-                    <option>PASSIVE</option><option>ACTIVE</option>
-                  </select>
-                </Field>
-              </div>
+              {MODE_MATTERS(scan.category) && (
+                <div style={{ width: 130 }}>
+                  <Field label="Mode">
+                    <select value={scan.mode} onChange={(e) => setScan({ ...scan, mode: e.target.value })}>
+                      <option>PASSIVE</option><option>ACTIVE</option>
+                    </select>
+                  </Field>
+                </div>
+              )}
             </div>
             <div style={mr}><Btn type="submit" disabled={!scan.targetId}>Request scan</Btn></div>
             <Msg err={n("scan").err} ok={n("scan").ok} />
@@ -1542,18 +1574,23 @@ export default function EngagementDetail({ params }: { params: { id: string } })
               </div>
               <div style={{ width: 120 }}>
                 <Field label="Method">
-                  <select value={sForm.category} onChange={(e) => setSForm({ ...sForm, category: e.target.value })}>
+                  <select value={sForm.category} onChange={(e) => {
+                    const category = e.target.value;
+                    setSForm({ ...sForm, category, mode: MODE_MATTERS(category) ? sForm.mode : "PASSIVE" });
+                  }}>
                     {METHODS.map((m) => <option key={m}>{m}</option>)}
                   </select>
                 </Field>
               </div>
-              <div style={{ width: 120 }}>
-                <Field label="Mode">
-                  <select value={sForm.mode} onChange={(e) => setSForm({ ...sForm, mode: e.target.value })}>
-                    <option>PASSIVE</option><option>ACTIVE</option>
-                  </select>
-                </Field>
-              </div>
+              {MODE_MATTERS(sForm.category) && (
+                <div style={{ width: 120 }}>
+                  <Field label="Mode">
+                    <select value={sForm.mode} onChange={(e) => setSForm({ ...sForm, mode: e.target.value })}>
+                      <option>PASSIVE</option><option>ACTIVE</option>
+                    </select>
+                  </Field>
+                </div>
+              )}
               <div style={{ width: 150 }}>
                 <Field label="Repeat every (days)" required error={vSch.errors.intervalDays}>
                   <input type="number" min={1} max={365} value={sForm.intervalDays}
@@ -1571,6 +1608,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       <Card title={`Findings (${findings.length})`}
             right={
               <span>
+                {canWork && <Btn small kind="ghost" onClick={() => { setManualFindingOpen((v) => !v); setNotes({}); }}>Add manual finding</Btn>}
                 <Btn small kind="ghost" onClick={() => run("report", () => api.downloadReport(id, false), "Report downloaded (confirmed findings only).")}>PDF report</Btn>
                 {canWork && <Btn small kind="ghost" onClick={() => run("report", () => api.downloadReport(id, true), "Draft report downloaded, including UNCONFIRMED findings.")}>Draft incl. candidates</Btn>}
               </span>
@@ -1581,6 +1619,55 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                 After a fix is reported, <b>Request retest</b> re-runs only the tool that found it.</>
             : <>Reported issues with how to fix them. Mark an issue <b>In progress</b> or <b>Fixed</b> when you act on it; a tester will re-check it.</>}
         </p>
+        {canWork && manualFindingOpen && (
+          <form className="sep" noValidate onSubmit={async (e) => {
+            e.preventDefault();
+            setNotes({});
+            if (!vMf.check({
+              title: { label: "Title", value: manualFindingForm.title },
+            })) return;
+            const ok = await run("manualFinding", () => api.createManualFinding(id, manualFindingForm),
+                "Finding added.");
+            if (ok) { setManualFindingForm(blankManualFinding); setManualFindingOpen(false); load(); }
+          }}>
+            <p className="help" style={{ marginTop: 0 }}>
+              Log an issue you found by manual review (DevTools, manual probing) that no scanner or probe catches —
+              e.g. sensitive data leaking in a login response. It is added already confirmed, visible to the client.
+            </p>
+            <Grid min={200}>
+              <Field label="Target (optional)">
+                <select value={manualFindingForm.targetId} onChange={(e) => setManualFindingForm({ ...manualFindingForm, targetId: e.target.value })}>
+                  <option value="">No specific target</option>
+                  {targets.map((t) => <option key={t.id} value={t.id}>{t.value}</option>)}
+                </select>
+              </Field>
+              <Field label="Severity" required>
+                <select value={manualFindingForm.severity} onChange={(e) => setManualFindingForm({ ...manualFindingForm, severity: e.target.value })}>
+                  {SEV_ORDER.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </Field>
+              <Field label="Title" required error={vMf.errors.title} hint="e.g. Password and user ID leak in login response">
+                <input value={manualFindingForm.title} onChange={(e) => { setManualFindingForm({ ...manualFindingForm, title: e.target.value }); vMf.clear("title"); }} />
+              </Field>
+              <Field label="Where" hint="e.g. POST /api/v1/auth/customer/login response body">
+                <input value={manualFindingForm.location} onChange={(e) => setManualFindingForm({ ...manualFindingForm, location: e.target.value })} />
+              </Field>
+            </Grid>
+            <Field label="What (description)">
+              <textarea rows={3} style={{ width: "100%" }} value={manualFindingForm.description}
+                        onChange={(e) => setManualFindingForm({ ...manualFindingForm, description: e.target.value })} />
+            </Field>
+            <Field label="How to fix (remediation)">
+              <textarea rows={2} style={{ width: "100%" }} value={manualFindingForm.remediation}
+                        onChange={(e) => setManualFindingForm({ ...manualFindingForm, remediation: e.target.value })} />
+            </Field>
+            <div style={mr}>
+              <Btn type="submit" small>Add finding</Btn>
+              <Btn small kind="ghost" onClick={() => { setManualFindingOpen(false); setNotes({}); }}>Cancel</Btn>
+            </div>
+            <Msg err={n("manualFinding").err} ok={n("manualFinding").ok} />
+          </form>
+        )}
         <Msg err={n("report").err} ok={n("report").ok} />
         <div className="row" style={{ margin: "12px 0" }}>
           <select style={{ width: 160 }} value={fFilter.severity || ""} onChange={(e) => setFFilter({ ...fFilter, severity: e.target.value || undefined })}>
@@ -1593,7 +1680,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </select>
           <select style={{ width: 140 }} value={fFilter.tool || ""} onChange={(e) => setFFilter({ ...fFilter, tool: e.target.value || undefined })}>
             <option value="">All tools</option>
-            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "upload-logic", "biz-logic", "dns-hygiene", "default-creds", "dependency-scan"].map((s) => <option key={s}>{s}</option>)}
+            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         {findings.length === 0

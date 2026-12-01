@@ -94,6 +94,35 @@ public class FindingService {
         return f;
     }
 
+    /** A tester logs an issue they found by manual review (DevTools, manual probing) — not produced by any
+     *  scanner or logic probe. It enters the same workflow (validate/status/retest/report) as any other finding,
+     *  already confirmed since a human, not a heuristic, is vouching for it. */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public Finding createManual(String engagementId, String targetId, String title, Severity severity,
+                                String location, String description, String remediation, String actor) {
+        access.requireEngagement(engagementId);
+        Technology tech = null;
+        if (targetId != null && !targetId.isBlank()) {
+            Target t = targets.findById(targetId).orElseThrow(() -> new NotFoundException("Target not found"));
+            if (!t.getEngagementId().equals(engagementId)) throw new NotFoundException("Target not found");
+            tech = t.getTechnology();
+        }
+        Finding f = new Finding(UUID.randomUUID().toString(), engagementId, null, tech, title.strip(), severity);
+        if (targetId != null && !targetId.isBlank()) f.setTargetId(targetId);
+        f.setTool("manual");
+        f.setLocation(location);
+        f.setDescription(description);
+        f.setRemediation(remediation);
+        f.setLastSeenAt(Instant.now());
+        f.setValidated(true);
+        f.setValidatedBy(actor);
+        f.setValidatedAt(Instant.now());
+        findings.save(f);
+        audit.record(actor, "finding.manual_created", "Finding", f.getId(), "title=" + f.getTitle());
+        return f;
+    }
+
     /** A tester confirms a candidate (the client may then see it) or dismisses it as a false positive. */
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
     @Transactional

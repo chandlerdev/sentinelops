@@ -38,8 +38,8 @@ class IdorChecksTest {
         when(probe.callWithBody(eq("GET"), eq("https://app.example.com/api/orders/102"), eq("Authorization"), eq("Bearer tok-a")))
                 .thenReturn(new ProbeHttpClient.Result(403, 10)); // A reading B's order -> correctly rejected
 
-        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe);
-        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}");
+        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe, mock(OtpHttpClient.class));
+        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}", "GET", null);
 
         assertEquals(2, results.size());
         var bToA = results.stream().filter(r -> r.checkId().equals("ACC-01a")).findFirst().orElseThrow();
@@ -56,8 +56,8 @@ class IdorChecksTest {
         when(probe.callWithBody(eq("GET"), contains("102"), any(), eq("Bearer tok-a"))).thenReturn(new ProbeHttpClient.Result(403, 10));
         when(probe.callWithBody(eq("GET"), contains("101"), any(), eq("Bearer tok-b"))).thenReturn(new ProbeHttpClient.Result(403, 10));
 
-        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe);
-        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}");
+        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe, mock(OtpHttpClient.class));
+        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}", "GET", null);
 
         assertTrue(results.stream().allMatch(r -> r.verdict() == IdorChecks.Verdict.NOT_VULNERABLE));
     }
@@ -72,8 +72,8 @@ class IdorChecksTest {
         when(probe.callWithBody(eq("GET"), contains("101"), any(), eq("Bearer tok-b"))).thenReturn(new ProbeHttpClient.Result(200, 0));
         when(probe.callWithBody(eq("GET"), contains("102"), any(), eq("Bearer tok-a"))).thenReturn(new ProbeHttpClient.Result(403, 10));
 
-        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe);
-        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}");
+        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe, mock(OtpHttpClient.class));
+        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}", "GET", null);
 
         var bToA = results.stream().filter(r -> r.checkId().equals("ACC-01a")).findFirst().orElseThrow();
         assertEquals(IdorChecks.Verdict.NEEDS_MANUAL_REVIEW, bToA.verdict());
@@ -87,8 +87,8 @@ class IdorChecksTest {
         when(probe.callWithBody(eq("GET"), contains("101"), any(), eq("Bearer tok-a"))).thenReturn(new ProbeHttpClient.Result(404, 0));
         when(probe.callWithBody(eq("GET"), contains("102"), any(), eq("Bearer tok-b"))).thenReturn(new ProbeHttpClient.Result(200, 50));
 
-        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe);
-        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}");
+        var checks = new IdorChecks(loginFor("tok-a", "tok-b"), probe, mock(OtpHttpClient.class));
+        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}", "GET", null);
 
         assertTrue(results.stream().anyMatch(r -> r.verdict() == IdorChecks.Verdict.NEEDS_MANUAL_REVIEW));
         verify(probe, never()).callWithBody(eq("GET"), contains("101"), any(), eq("Bearer tok-b")); // never attempts the cross-check
@@ -99,8 +99,8 @@ class IdorChecksTest {
         TestIdentity a = identity("a", "User A"), b = identity("b", "User B");
         LoginFlowRunner login = mock(LoginFlowRunner.class);
         when(login.attempt(eq(a), any())).thenReturn(new LoginFlowRunner.LoginOutcome(false, 401, false, null, "bad creds"));
-        var checks = new IdorChecks(login, mock(ProbeHttpClient.class));
-        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}");
+        var checks = new IdorChecks(login, mock(ProbeHttpClient.class), mock(OtpHttpClient.class));
+        var results = checks.checkCrossAccess(a, "pw", "101", b, "pw", "102", "https://app.example.com/api/orders/{id}", "GET", null);
 
         assertEquals(2, results.size());
         assertTrue(results.stream().allMatch(r -> r.verdict() == IdorChecks.Verdict.NEEDS_MANUAL_REVIEW));

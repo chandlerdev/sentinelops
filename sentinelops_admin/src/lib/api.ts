@@ -130,6 +130,8 @@ export const api = {
     return request<any[]>(`/engagements/${id}/findings${q ? "?" + q : ""}`);
   },
   finding: (id: string) => request<any>(`/findings/${id}`),
+  // Issues found by manual review (DevTools, manual probing) that no scanner/probe produced.
+  createManualFinding: (id: string, p: any) => post(`/engagements/${id}/findings/manual`, p),
   validateFinding: (id: string, confirm: boolean, note?: string) => post(`/findings/${id}/validate`, { confirm, note }),
   setFindingStatus: (id: string, status: string, note?: string) => put(`/findings/${id}/status`, { status, note }),
   retestFinding: (id: string) => post(`/findings/${id}/retest`),
