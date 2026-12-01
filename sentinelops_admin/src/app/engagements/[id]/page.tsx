@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -356,6 +356,31 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       setIdEnumResult({ ...idEnumResult, [probeId]: { error: e.message } });
     } finally {
       setIdEnumBusy(null);
+    }
+  }
+
+  // ---- "Run everything": chains WEB/API/TLS (or NETWORK) scans + login/auth/default-creds for one target ----
+  const [runAllIdentityId, setRunAllIdentityId] = useState("");
+  const [runAllResult, setRunAllResult] = useState<any>(null);
+  const [runAllBusy, setRunAllBusy] = useState(false);
+  async function openRunAll(t: any) {
+    setPanel({ targetId: t.id, kind: "runall" });
+    setRunAllResult(null);
+    setRunAllIdentityId("");
+    try { setIdentities(await api.testIdentities(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function runAll(t: any) {
+    setNotes({});
+    setRunAllBusy(true);
+    setRunAllResult(null);
+    try {
+      const r = await api.runAll(id, t.id, runAllIdentityId || undefined);
+      setRunAllResult(r);
+      load(); // scans were queued and/or checks may have added confirmed findings
+    } catch (e: any) {
+      setRunAllResult({ error: e.message });
+    } finally {
+      setRunAllBusy(false);
     }
   }
 
@@ -682,6 +707,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       <Btn small kind="ghost" onClick={() => { vM.reset(); setNotes({}); setPanel({ targetId: t.id, kind: "manual" }); }}>Record owner approval</Btn>
                     )}
                     {canWork && <Btn small kind="ghost" onClick={() => { setGateResult(null); setDnsResult(null); setNotes({}); setPanel({ targetId: t.id, kind: "gate" }); }}>Gate check</Btn>}
+                    {canWork && <Btn small onClick={() => { setNotes({}); openRunAll(t); }}>Run everything</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
@@ -705,6 +731,39 @@ export default function EngagementDetail({ params }: { params: { id: string } })
             <div className="panel-inline">
               <strong>{t.value}</strong>
               <Msg err={n("panel").err} ok={n("panel").ok} />
+              {panel.kind === "runall" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Run everything.</b> Queues WEB + API + TLS scans (or NETWORK for an address range) at whatever
+                    mode the signed authorization actually allows. Pick a test identity to also include a login test,
+                    AUTH-11/12/13 (JWT tamper, logout reuse, sensitive-data-in-response) and the default-credentials
+                    check. OTP, IDOR, id-enumeration, upload and business-logic probes still need their own endpoint
+                    set up first (see the buttons below) — this cannot guess those safely.
+                  </p>
+                  <div className="row">
+                    <select style={{ width: 220 }} value={runAllIdentityId} onChange={(e) => setRunAllIdentityId(e.target.value)}>
+                      <option value="">No test identity (scans only)</option>
+                      {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                    </select>
+                    <Btn small disabled={runAllBusy} onClick={() => runAll(t)}>{runAllBusy ? "Running…" : "Run everything"}</Btn>
+                    <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn>
+                  </div>
+                  {runAllResult && (
+                    <div style={{ marginTop: 10 }}>
+                      {runAllResult.error ? (
+                        <div style={{ color: colors.bad }}>{runAllResult.error}</div>
+                      ) : (
+                        runAllResult.steps.map((s: any, i: number) => (
+                          <div key={i} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 2 }}>
+                            <span style={{ color: s.ok ? colors.ok : colors.bad, fontWeight: 600, minWidth: 40 }}>{s.ok ? "OK" : "—"}</span>
+                            <span><b>{s.step}</b>{s.detail ? ` — ${s.detail}` : ""}</span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               {panel.kind === "verify" && challenge && (
                 <div style={{ fontSize: 13, marginTop: 10 }}>
                   {challenge.recordName && (

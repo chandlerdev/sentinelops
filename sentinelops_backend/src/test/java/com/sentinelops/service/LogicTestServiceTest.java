@@ -218,6 +218,9 @@ class LogicTestServiceTest {
                         Severity.INFORMATIONAL, "https://app.example.com/me", null, null),
                 new AuthSessionChecks.Result("AUTH-11b", "sig not checked", AuthSessionChecks.Verdict.NEEDS_MANUAL_REVIEW,
                         Severity.INFORMATIONAL, null, "no recognisable claim", null)));
+        when(checks.checkResponseLeak(any(), any())).thenReturn(
+                new AuthSessionChecks.Result("AUTH-13", "Sensitive data exposed in login response",
+                        AuthSessionChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/login", null, null));
 
         var findingRepo = mock(FindingRepository.class);
         when(findingRepo.findFirstByEngagementIdAndFingerprint(any(), any())).thenReturn(Optional.empty());
@@ -228,7 +231,7 @@ class LogicTestServiceTest {
                 mock(IdorChecks.class), findingRepo);
         var result = svc.runAuthChecks("e1", "t1", "i1", "tess@x.com");
 
-        assertEquals(3, result.checks().size(), "every check result is reported, not just the vulnerable one");
+        assertEquals(4, result.checks().size(), "every check result is reported, not just the vulnerable one");
         assertEquals(1, result.vulnerableCount());
         assertEquals(1, saved.size(), "only the VULNERABLE verdict is stored as a finding");
         assertEquals("Session usable after logout", saved.get(0).getTitle());

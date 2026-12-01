@@ -235,6 +235,7 @@ public class LogicTestService {
         List<AuthSessionChecks.Result> raw = new ArrayList<>();
         raw.add(authChecks.checkLogoutSessionReuse(identity, password));
         raw.addAll(authChecks.checkJwt(identity, password));
+        raw.add(authChecks.checkResponseLeak(identity, password));
 
         List<NormalizedFinding> toRecord = new ArrayList<>();
         for (var r : raw) {

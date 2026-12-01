@@ -166,4 +166,40 @@ public class AuthSessionChecks {
         }
         return out;
     }
+
+    private static final java.util.regex.Pattern SENSITIVE_FIELD = java.util.regex.Pattern.compile(
+            "(?i)\"(password|passwordhash|pwd|pass|secret|apikey|api_key|apisecret|clientsecret|privatekey"
+                    + "|ssn|socialsecurity|creditcard|cardnumber|cvv|isadmin|is_admin|admin|internalnotes"
+                    + "|role|permissions|salt)\"\\s*:\\s*(\"[^\"]*\"|\\d+|true|false)");
+
+    /** AUTH-13: does the login response hand back data it has no business returning (password/secrets/PII/
+     *  internal admin fields)? Only the FIELD NAMES found are reported — never the values, so the finding
+     *  itself never carries the leaked secret. */
+    public Result checkResponseLeak(TestIdentity identity, String password) {
+        final String id = "AUTH-13";
+        final String title = "Sensitive data exposed in login response";
+        var outcome = login.attempt(identity, password);
+        if (!outcome.success()) {
+            return Result.review(id, title, "Login did not succeed: " + outcome.detail());
+        }
+        String body = outcome.rawBody();
+        if (body == null || body.isBlank()) {
+            return Result.review(id, title, "Login succeeded but the response body was not available to inspect "
+                    + "(e.g. a cookie session with no JSON body).");
+        }
+        var matcher = SENSITIVE_FIELD.matcher(body);
+        java.util.LinkedHashSet<String> found = new java.util.LinkedHashSet<>();
+        while (matcher.find()) found.add(matcher.group(1));
+        if (found.isEmpty()) {
+            return Result.clean(id, title, identity.getLoginUrl());
+        }
+        return new Result(id, title, Verdict.VULNERABLE, Severity.HIGH, identity.getLoginUrl(),
+                "The login response for " + identity.getLabel() + " includes field(s) that look sensitive: "
+                        + found + ". Returning a password/secret, internal admin flags or PII in a login response "
+                        + "risks exposing them to anyone who can read that response (browser history, logs, proxies, "
+                        + "client-side JS, a shared/compromised device).",
+                "Remove password/secret/internal-only fields from the login response. Return only what the client "
+                        + "genuinely needs (e.g. an opaque session token and a minimal profile), never credentials, "
+                        + "role/permission internals or other users' data.");
+    }
 }
