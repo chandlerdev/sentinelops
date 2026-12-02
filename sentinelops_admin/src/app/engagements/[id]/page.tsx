@@ -412,6 +412,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       const [crawlsList, idsList] = await Promise.all([api.listReconCrawls(id, t.id), api.testIdentities(id, t.id)]);
       setReconCrawls(crawlsList);
       setIdentities(idsList);
+      if (crawlsList.length > 0) await viewReconCrawl(crawlsList[0]); // most recent crawl, so reopening the panel doesn't need another "View" click
     } catch (e: any) { say("panel", { err: e.message }); }
   }
   async function startReconCrawl(t: any) {
@@ -454,15 +455,20 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     } catch { /* not a parseable absolute URL; fall through */ }
     return url;
   }
+  function scrollToPanel() {
+    document.getElementById("active-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   async function useEndpointInIdor(t: any, e: any) {
     setNotes({});
     await openIdor(t);
     setIdorForm((f: any) => ({ ...f, urlTemplate: guessIdUrlTemplate(e.url), method: e.method }));
+    scrollToPanel();
   }
   async function useEndpointInBusiness(t: any, e: any) {
     setNotes({});
     await openBusiness(t);
     setBusinessForm((f: any) => ({ ...f, requestUrl: e.url }));
+    scrollToPanel();
   }
   function downloadReconExport() {
     if (!reconSelected) return;
@@ -821,7 +827,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           const t = targets.find((x) => x.id === panel.targetId);
           if (!t) return null;
           return (
-            <div className="panel-inline">
+            <div className="panel-inline" id="active-panel">
               <strong>{t.value}</strong>
               <Msg err={n("panel").err} ok={n("panel").ok} />
               {panel.kind === "runall" && (
