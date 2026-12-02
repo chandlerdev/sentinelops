@@ -240,10 +240,16 @@ public class ReconWorker {
 
         int[] counts = tx.execute(status -> ingestResult(crawl, target, re.authorization().getId(), origin, root2));
 
+        List<String> toolErrors = new ArrayList<>();
+        for (JsonNode e : root2.path("errors")) toolErrors.add(e.asText());
+
         crawl.setPagesDiscovered(counts[0]);
         crawl.setEndpointsDiscovered(counts[1]);
         crawl.setStatus(ReconStatus.SUCCEEDED);
         crawl.setFinishedAt(Instant.now());
+        // Succeeded doesn't mean trouble-free: surface the recon tool's own non-fatal errors (e.g. a
+        // failed login step) so it's visible in the UI instead of only in the server log.
+        if (!toolErrors.isEmpty()) crawl.setErrorSummary(brief(String.join(" | ", toolErrors)));
         crawls.save(crawl);
         audit.record("worker", "recon.completed", "Target", target.getId(),
                 "crawl=" + crawl.getId() + " pages=" + counts[0] + " endpoints=" + counts[1] + " findings=" + counts[2]);
