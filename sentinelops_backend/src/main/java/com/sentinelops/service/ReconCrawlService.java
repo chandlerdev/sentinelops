@@ -61,20 +61,24 @@ public class ReconCrawlService {
     private final TestIdentityService identityLookup;
     private final AuthorizationGateService gate;
     private final AuditService audit;
+    private final AccessService access;
 
     public ReconCrawlService(ReconCrawlRepository crawls, DiscoveredPageRepository pages,
                              DiscoveredEndpointRepository endpoints, TestIdentityService identityLookup,
-                             AuthorizationGateService gate, AuditService audit) {
+                             AuthorizationGateService gate, AuditService audit, AccessService access) {
         this.crawls = crawls;
         this.pages = pages;
         this.endpoints = endpoints;
         this.identityLookup = identityLookup;
         this.gate = gate;
         this.audit = audit;
+        this.access = access;
     }
 
     ReconCrawl crawl(String crawlId) {
-        return crawls.findById(crawlId).orElseThrow(() -> new NotFoundException("Recon crawl not found"));
+        ReconCrawl c = crawls.findById(crawlId).orElseThrow(() -> new NotFoundException("Recon crawl not found"));
+        access.requireEngagement(c.getEngagementId());
+        return c;
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")

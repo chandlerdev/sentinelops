@@ -36,7 +36,8 @@ class ReconCrawlServiceTest {
     private ReconCrawlService service(TestIdentityService identityLookup, AuthorizationGateService gate,
                                       ReconCrawlRepository crawls) {
         return new ReconCrawlService(crawls, mock(DiscoveredPageRepository.class),
-                mock(DiscoveredEndpointRepository.class), identityLookup, gate, mock(AuditService.class));
+                mock(DiscoveredEndpointRepository.class), identityLookup, gate, mock(AuditService.class),
+                mock(AccessService.class));
     }
 
     @Test
