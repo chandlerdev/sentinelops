@@ -10,6 +10,7 @@ import com.sentinelops.repository.DiscoveredPageRepository;
 import com.sentinelops.repository.ReconCrawlRepository;
 import com.sentinelops.repository.ScanRunRepository;
 import com.sentinelops.repository.TestIdentityRepository;
+import com.sentinelops.service.logic.EndpointClassifier;
 import com.sentinelops.service.scanner.DockerRunner;
 import com.sentinelops.service.scanner.NormalizedFinding;
 import com.sentinelops.util.SecretBox;
@@ -58,13 +59,15 @@ public class ReconWorker {
     private final AuditService audit;
     private final AppProperties props;
     private final TransactionTemplate tx;
+    private final EndpointClassifier classifier;
     private final ExecutorService pool;
     private final AtomicInteger active = new AtomicInteger();
 
     public ReconWorker(ReconCrawlRepository crawls, DiscoveredPageRepository pages,
                        DiscoveredEndpointRepository endpoints, TestIdentityRepository identities,
                        AuthorizationGateService gate, DockerRunner docker, ScanExecutor scanExecutor,
-                       ScanRunRepository scanRuns, AuditService audit, AppProperties props, TransactionTemplate tx) {
+                       ScanRunRepository scanRuns, AuditService audit, AppProperties props, TransactionTemplate tx,
+                       EndpointClassifier classifier) {
         this.crawls = crawls;
         this.pages = pages;
         this.endpoints = endpoints;
@@ -76,6 +79,7 @@ public class ReconWorker {
         this.audit = audit;
         this.props = props;
         this.tx = tx;
+        this.classifier = classifier;
         this.pool = Executors.newFixedThreadPool(1, r -> {
             Thread t = new Thread(r, "recon-worker");
             t.setDaemon(true);
@@ -255,8 +259,9 @@ public class ReconWorker {
                 "crawl=" + crawl.getId() + " pages=" + counts[0] + " endpoints=" + counts[1] + " findings=" + counts[2]);
     }
 
-    /** Stores pages/endpoints and raises any structural findings. Returns {pages, endpoints, findingsAdded}. */
-    private int[] ingestResult(ReconCrawl crawl, Target target, String authorizationId, String origin, JsonNode result) {
+    /** Stores pages/endpoints and raises any structural findings. Returns {pages, endpoints, findingsAdded}.
+     *  Package-private so the upsert/classification behavior can be unit tested directly. */
+    int[] ingestResult(ReconCrawl crawl, Target target, String authorizationId, String origin, JsonNode result) {
         int pageCount = 0;
         for (JsonNode p : result.path("pages")) {
             String url = p.path("url").asText(null);
@@ -272,13 +277,35 @@ public class ReconWorker {
             String method = e.path("method").asText("GET").toUpperCase(Locale.ROOT);
             String url = e.path("url").asText(null);
             if (url == null || url.isBlank() || !originOf(url).equalsIgnoreCase(origin)) continue;
-            if (endpoints.existsByCrawlIdAndMethodAndUrl(crawl.getId(), method, url)) continue;
-            endpoints.save(new DiscoveredEndpoint(UUID.randomUUID().toString(), crawl.getId(), target.getId(),
-                    method, url, textOrNull(e, "requestHeadersSummary"), textOrNull(e, "queryParams"),
-                    textOrNull(e, "requestBodySchema"), e.path("responseStatus").isInt() ? e.path("responseStatus").asInt() : null,
-                    textOrNull(e, "contentType"), textOrNull(e, "responseSchema"),
-                    e.path("authIndicator").asBoolean(false), textOrNull(e, "callingPage")));
-            endpointCount++;
+            if (endpoints.existsByCrawlIdAndMethodAndUrl(crawl.getId(), method, url)) continue; // already seen in THIS crawl's own result
+
+            boolean authIndicator = e.path("authIndicator").asBoolean(false);
+            var classified = classifier.classify(method, url, authIndicator);
+
+            DiscoveredEndpoint row = endpoints.findFirstByTargetIdAndMethodAndUrl(target.getId(), method, url).orElse(null);
+            boolean isNew = row == null;
+            if (isNew) {
+                row = new DiscoveredEndpoint(UUID.randomUUID().toString(), crawl.getId(), target.getId(), method, url,
+                        null, null, null, null, null, null, authIndicator, null);
+            }
+            row.setCrawlId(crawl.getId());
+            row.setHeadersSummary(textOrNull(e, "requestHeadersSummary"));
+            row.setQueryParams(textOrNull(e, "queryParams"));
+            row.setPathParams(classified.pathParamsSummary());
+            row.setRequestBodySchema(textOrNull(e, "requestBodySchema"));
+            row.setResponseStatus(e.path("responseStatus").isInt() ? e.path("responseStatus").asInt() : null);
+            row.setContentType(textOrNull(e, "contentType"));
+            row.setResponseSchema(textOrNull(e, "responseSchema"));
+            row.setAuthIndicator(authIndicator);
+            row.setStateChanging(classified.stateChanging());
+            row.setResourceBased(classified.resourceBased());
+            row.setCallingPage(textOrNull(e, "callingPage"));
+            row.setDiscoveredAt(Instant.now());
+            // Only an authenticated call tells us who it belongs to; keep the previous owner otherwise
+            // rather than erasing it just because a later, unauthenticated observation of the same URL occurred.
+            if (authIndicator && crawl.getIdentityId() != null) row.setOwnerIdentityId(crawl.getIdentityId());
+            endpoints.save(row);
+            if (isNew) endpointCount++;
         }
 
         List<NormalizedFinding> findings = new ArrayList<>();

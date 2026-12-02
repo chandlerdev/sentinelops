@@ -193,6 +193,12 @@ export const api = {
   getReconEndpoints: (crawlId: string) => request<any[]>(`/recon/${crawlId}/endpoints`),
   exportRecon: (crawlId: string) => request<any>(`/recon/${crawlId}/export`),
 
+  // Task 6: target-wide, deduplicated API inventory built from recon-discovered endpoints.
+  discoveredEndpoints: (id: string, tid: string) =>
+    request<any[]>(`/engagements/${id}/targets/${tid}/discovered-endpoints`),
+  suggestIdorProbe: (id: string, tid: string, endpointId: string, p: { identityBId: string; resourceIdB: string }) =>
+    post(`/engagements/${id}/targets/${tid}/discovered-endpoints/${endpointId}/suggest-idor-probe`, p),
+
   // Phase 3: FILE-06 (extension / type bypass on file upload).
   uploadProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/upload-probes`),
   createUploadProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/upload-probes`, p),

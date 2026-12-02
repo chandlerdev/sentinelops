@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -413,6 +413,11 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [reconEndpoints, setReconEndpoints] = useState<any[]>([]);
   const [reconIdentityId, setReconIdentityId] = useState("");
   const [reconBusy, setReconBusy] = useState(false);
+
+  // Task 6: API Inventory - target-wide, deduplicated view of recon-discovered endpoints.
+  const [inventory, setInventory] = useState<any[]>([]);
+  const [inventoryFilters, setInventoryFilters] = useState({ method: "", auth: "", resourceBased: "", stateChanging: "" });
+  const [suggestForm, setSuggestForm] = useState<Record<string, { identityBId: string; resourceIdB: string }>>({});
   async function openRecon(t: any) {
     setPanel({ targetId: t.id, kind: "recon" });
     setReconSelected(null);
@@ -480,6 +485,27 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     await openBusiness(t);
     setBusinessForm((f: any) => ({ ...f, requestUrl: e.url }));
     scrollToPanel();
+  }
+  async function openInventory(t: any) {
+    setPanel({ targetId: t.id, kind: "inventory" });
+    setInventoryFilters({ method: "", auth: "", resourceBased: "", stateChanging: "" });
+    try {
+      const [inv, idsList] = await Promise.all([api.discoveredEndpoints(id, t.id), api.testIdentities(id, t.id)]);
+      setInventory(inv);
+      setIdentities(idsList);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  function filteredInventory() {
+    return inventory.filter((e) =>
+      (!inventoryFilters.method || e.method === inventoryFilters.method) &&
+      (!inventoryFilters.auth || (inventoryFilters.auth === "yes" ? e.authIndicator : !e.authIndicator)) &&
+      (!inventoryFilters.resourceBased || (inventoryFilters.resourceBased === "yes" ? e.resourceBased : !e.resourceBased)) &&
+      (!inventoryFilters.stateChanging || (inventoryFilters.stateChanging === "yes" ? e.stateChanging : !e.stateChanging)));
+  }
+  async function suggestIdor(t: any, e: any) {
+    const form = suggestForm[e.id] || { identityBId: "", resourceIdB: "" };
+    const r = await run("panel", () => api.suggestIdorProbe(id, t.id, e.id, form), "IDOR probe created from this endpoint.");
+    if (r) setInventory(await api.discoveredEndpoints(id, t.id));
   }
   function downloadReconExport() {
     if (!reconSelected) return;
@@ -818,6 +844,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && <Btn small kind="ghost" onClick={() => { setGateResult(null); setDnsResult(null); setNotes({}); setPanel({ targetId: t.id, kind: "gate" }); }}>Gate check</Btn>}
                     {canWork && <Btn small onClick={() => { setNotes({}); openRunAll(t); }}>Run everything</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRecon(t); }}>Browser recon</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openInventory(t); }}>API inventory</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
@@ -954,6 +981,93 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         </table>
                       )}
                     </>
+                  )}
+                </div>
+              )}
+              {panel.kind === "inventory" && (
+                <div className="panel-inline" id="active-panel">
+                  <strong>{t.value}</strong>
+                  <p className="help">
+                    <b>API inventory.</b> One row per endpoint ever observed on this target by Browser recon
+                    (deduplicated across crawls). "Resource-based" means it was seen on an authenticated call
+                    with a real id-shaped path segment — only those can be auto-suggested as an IDOR probe;
+                    a session-scoped endpoint with no id in its URL (e.g. "my cart") can't be.
+                  </p>
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <Btn small kind="ghost" onClick={() => openInventory(t)}>Refresh</Btn>
+                    <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn>
+                  </div>
+                  <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+                    <span style={{ fontSize: 12, color: colors.muted }}>
+                      {inventory.length} total · {inventory.filter((e) => e.authIndicator).length} authenticated ·{" "}
+                      {inventory.filter((e) => e.resourceBased).length} resource-based ·{" "}
+                      {inventory.filter((e) => e.stateChanging).length} state-changing
+                    </span>
+                  </div>
+                  <div className="row" style={{ marginTop: 6, flexWrap: "wrap", gap: 6 }}>
+                    <select value={inventoryFilters.method} onChange={(e) => setInventoryFilters({ ...inventoryFilters, method: e.target.value })}>
+                      <option value="">All methods</option>
+                      {Array.from(new Set(inventory.map((e) => e.method))).map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                    <select value={inventoryFilters.auth} onChange={(e) => setInventoryFilters({ ...inventoryFilters, auth: e.target.value })}>
+                      <option value="">Auth: any</option>
+                      <option value="yes">Authenticated</option>
+                      <option value="no">Public</option>
+                    </select>
+                    <select value={inventoryFilters.resourceBased} onChange={(e) => setInventoryFilters({ ...inventoryFilters, resourceBased: e.target.value })}>
+                      <option value="">Resource-based: any</option>
+                      <option value="yes">Resource-based</option>
+                      <option value="no">Not resource-based</option>
+                    </select>
+                    <select value={inventoryFilters.stateChanging} onChange={(e) => setInventoryFilters({ ...inventoryFilters, stateChanging: e.target.value })}>
+                      <option value="">Method type: any</option>
+                      <option value="yes">State-changing</option>
+                      <option value="no">Read-only</option>
+                    </select>
+                  </div>
+
+                  {filteredInventory().length === 0 && <p style={{ color: colors.muted, margin: "10px 0" }}>No endpoints match.</p>}
+                  {filteredInventory().length > 0 && (
+                    <table style={{ width: "100%", fontSize: 12, marginTop: 10 }}>
+                      <thead><tr><th style={{ textAlign: "left" }}>Method</th><th style={{ textAlign: "left" }}>URL</th>
+                        <th>Auth</th><th>Resource</th><th>Write</th><th>Owner identity</th><th>IDOR status</th><th /></tr></thead>
+                      <tbody>
+                        {filteredInventory().map((e) => {
+                          const owner = identities.find((i) => i.id === e.ownerIdentityId);
+                          const form = suggestForm[e.id] || { identityBId: "", resourceIdB: "" };
+                          return (
+                            <tr key={e.id}>
+                              <td>{e.method}</td>
+                              <td style={{ wordBreak: "break-all" }}>{e.url}</td>
+                              <td style={{ textAlign: "center" }}>{e.authIndicator ? "yes" : "no"}</td>
+                              <td style={{ textAlign: "center" }}>{e.resourceBased ? "yes" : "no"}</td>
+                              <td style={{ textAlign: "center" }}>{e.stateChanging ? "yes" : "no"}</td>
+                              <td>{owner ? owner.label : "—"}</td>
+                              <td><Badge text={e.idorStatus} /></td>
+                              <td style={{ whiteSpace: "nowrap" }}>
+                                {e.resourceBased ? (
+                                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                                    <select style={{ width: 110 }} value={form.identityBId}
+                                            onChange={(ev) => setSuggestForm({ ...suggestForm, [e.id]: { ...form, identityBId: ev.target.value } })}>
+                                      <option value="">Identity B</option>
+                                      {identities.filter((i) => i.id !== e.ownerIdentityId).map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                                    </select>
+                                    <input style={{ width: 90 }} placeholder="B's own id"
+                                           value={form.resourceIdB}
+                                           onChange={(ev) => setSuggestForm({ ...suggestForm, [e.id]: { ...form, resourceIdB: ev.target.value } })} />
+                                    <Btn small kind="ghost" disabled={!form.identityBId || !form.resourceIdB.trim()}
+                                         onClick={() => suggestIdor(t, e)}>Suggest IDOR probe</Btn>
+                                  </div>
+                                ) : (
+                                  <span title="Not a resource-scoped endpoint (no authenticated id-shaped path segment observed)."
+                                        style={{ color: colors.muted, fontSize: 11 }}>not resource-scoped</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   )}
                 </div>
               )}
