@@ -193,7 +193,9 @@ public class ReconWorker {
                 eng.getReconImage(),
                 target.isLab() ? eng.getLabNetwork() : eng.getScanNetwork(),
                 host, pins, outDir, "/out",
-                List.of("java", "-jar", "/app/recon-runner.jar", "/out/" + configFile, "/out"),
+                // The image's own ENTRYPOINT is already "java -jar /app/recon-runner.jar"; this is just
+                // its two CLI args (config path, output dir), not the invocation itself.
+                List.of("/out/" + configFile, "/out"),
                 Duration.ofMinutes(eng.getReconTimeoutMinutes()));
 
         audit.record("worker", "recon.worker_started", "Target", target.getId(),
