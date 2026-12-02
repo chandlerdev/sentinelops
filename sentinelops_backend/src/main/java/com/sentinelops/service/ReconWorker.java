@@ -180,6 +180,8 @@ public class ReconWorker {
             idNode.put("passwordField", identity.getPasswordField());
             idNode.put("username", identity.getUsername());
             idNode.put("password", password);
+            idNode.put("tokenPath", identity.getTokenPath());
+            idNode.put("sessionType", identity.getSessionType().name());
         } else {
             config.putNull("identity");
         }

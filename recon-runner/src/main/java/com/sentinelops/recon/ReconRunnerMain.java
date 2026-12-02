@@ -92,7 +92,7 @@ public final class ReconRunnerMain {
         hookNetworkCapture(page);
 
         if (config.identity != null) {
-            attemptLogin(page, config.identity);
+            attemptLogin(context, config.identity);
         }
 
         queue.add(new String[] { config.baseUrl, null });
@@ -108,34 +108,51 @@ public final class ReconRunnerMain {
         context.close();
     }
 
-    /** One explicit login step; never submits any OTHER form found later during the crawl. */
-    private void attemptLogin(Page page, IdentityConfig identity) {
+    /**
+     * One explicit login step: POSTs JSON credentials to the identity's login API (the same way every
+     * other logic-test feature in this platform logs in — {@code loginUrl}/{@code usernameField}/
+     * {@code passwordField} are JSON body keys here, not an HTML form). Uses the browser context's own
+     * {@code request()} so any Set-Cookie on the response lands in the same cookie jar the browser's later
+     * page navigations use; for a bearer-token session, the extracted token is attached to every later
+     * request in this context. Never submits any form found later during the crawl.
+     */
+    private void attemptLogin(BrowserContext context, IdentityConfig identity) {
         try {
-            page.navigate(identity.loginUrl, new Page.NavigateOptions().setTimeout(20000));
-            page.waitForLoadState(LoadState.DOMCONTENTLOADED, new Page.WaitForLoadStateOptions().setTimeout(15000));
-            fillFirst(page, identity.usernameField, identity.username);
-            fillFirst(page, identity.passwordField, identity.password);
-            Locator submit = page.locator("button[type=submit], input[type=submit]").first();
-            if (submit.count() > 0) {
-                submit.click(new Locator.ClickOptions().setTimeout(10000));
-            } else {
-                page.keyboard().press("Enter");
+            ObjectNode body = JSON.createObjectNode();
+            body.put(identity.usernameField, identity.username);
+            body.put(identity.passwordField, identity.password);
+            APIResponse resp = context.request().post(identity.loginUrl,
+                    RequestOptions.create().setData(body.toString()).setHeader("Content-Type", "application/json")
+                            .setTimeout(15000));
+            if (!resp.ok()) {
+                result.errors.add("Login failed (continuing unauthenticated): HTTP " + resp.status());
+                return;
             }
-            page.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions().setTimeout(15000));
+            if ("HEADER_BEARER".equalsIgnoreCase(identity.sessionType) && identity.tokenPath != null
+                    && !identity.tokenPath.isBlank()) {
+                JsonNode respJson = JSON.readTree(resp.text());
+                String token = extractField(respJson, identity.tokenPath);
+                if (token == null || token.isBlank()) {
+                    result.errors.add("Login succeeded but no token found at \"" + identity.tokenPath + "\" "
+                            + "(continuing unauthenticated).");
+                    return;
+                }
+                context.setExtraHTTPHeaders(Map.of("Authorization", "Bearer " + token));
+            }
+            // COOKIE sessions need nothing further: context.request() already shares this context's cookie jar.
         } catch (Exception ex) {
             result.errors.add("Login step failed (continuing unauthenticated): " + brief(ex.getMessage()));
         }
     }
 
-    private void fillFirst(Page page, String fieldName, String value) {
-        if (fieldName == null || fieldName.isBlank()) return;
-        String selector = "input[name=\"" + fieldName.replace("\"", "") + "\"], #" + cssEscape(fieldName);
-        Locator loc = page.locator(selector).first();
-        if (loc.count() > 0) loc.fill(value);
-    }
-
-    private static String cssEscape(String s) {
-        return s.replaceAll("[^A-Za-z0-9_-]", "");
+    /** Dot-path lookup into a JSON tree, e.g. "data.token" — returns the value as text, or null. */
+    private static String extractField(JsonNode root, String dotPath) {
+        JsonNode cur = root;
+        for (String part : dotPath.split("\\.")) {
+            if (cur == null || !cur.has(part)) return null;
+            cur = cur.get(part);
+        }
+        return cur == null || cur.isNull() ? null : cur.asText(null);
     }
 
     /** Observed only — no attack payload, and the only form ever submitted is the login form above. */
@@ -445,6 +462,8 @@ public final class ReconRunnerMain {
                 id.passwordField = idNode.path("passwordField").asText("password");
                 id.username = idNode.path("username").asText(null);
                 id.password = idNode.path("password").asText(null);
+                id.tokenPath = idNode.path("tokenPath").asText(null);
+                id.sessionType = idNode.path("sessionType").asText("HEADER_BEARER");
                 if (id.loginUrl != null && id.username != null && id.password != null) c.identity = id;
             }
             return c;
@@ -452,7 +471,7 @@ public final class ReconRunnerMain {
     }
 
     static final class IdentityConfig {
-        String loginUrl, usernameField, passwordField, username, password;
+        String loginUrl, usernameField, passwordField, username, password, tokenPath, sessionType;
     }
 
     static final class ReconResult {
