@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -395,6 +395,65 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     }
   }
 
+  // ---- Browser-based reconnaissance / API discovery engine (Playwright). Read-only, no attack payload. ----
+  const [reconCrawls, setReconCrawls] = useState<any[]>([]);
+  const [reconSelected, setReconSelected] = useState<any>(null);
+  const [reconPages, setReconPages] = useState<any[]>([]);
+  const [reconEndpoints, setReconEndpoints] = useState<any[]>([]);
+  const [reconIdentityId, setReconIdentityId] = useState("");
+  const [reconBusy, setReconBusy] = useState(false);
+  async function openRecon(t: any) {
+    setPanel({ targetId: t.id, kind: "recon" });
+    setReconSelected(null);
+    setReconPages([]);
+    setReconEndpoints([]);
+    setReconIdentityId("");
+    try {
+      const [crawlsList, idsList] = await Promise.all([api.listReconCrawls(id, t.id), api.testIdentities(id, t.id)]);
+      setReconCrawls(crawlsList);
+      setIdentities(idsList);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function startReconCrawl(t: any) {
+    setNotes({});
+    setReconBusy(true);
+    try {
+      await api.startRecon(id, t.id, reconIdentityId || null);
+      setReconCrawls(await api.listReconCrawls(id, t.id));
+    } catch (e: any) {
+      say("panel", { err: e.message });
+    } finally {
+      setReconBusy(false);
+    }
+  }
+  async function viewReconCrawl(crawl: any) {
+    setReconSelected(crawl);
+    try {
+      const [p, e] = await Promise.all([api.getReconPages(crawl.id), api.getReconEndpoints(crawl.id)]);
+      setReconPages(p);
+      setReconEndpoints(e);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function refreshRecon(t: any) {
+    const list = await api.listReconCrawls(id, t.id);
+    setReconCrawls(list);
+    if (reconSelected) {
+      const fresh = list.find((c: any) => c.id === reconSelected.id);
+      if (fresh) { setReconSelected(fresh); viewReconCrawl(fresh); }
+    }
+  }
+  function downloadReconExport() {
+    if (!reconSelected) return;
+    api.exportRecon(reconSelected.id).then((data) => {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `recon-${reconSelected.id}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }).catch((e: any) => say("panel", { err: e.message }));
+  }
+
   // ---- Upload probes (Phase 3 of the logic-testing engine; see PENTEST_COVERAGE_PLAN.md) ----
   const [uploadProbesList, setUploadProbesList] = useState<any[]>([]);
   const blankUpload = { label: "", uploadUrl: "", fieldName: "file", retrievalUrlTemplate: "", identityId: "" };
@@ -719,6 +778,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     )}
                     {canWork && <Btn small kind="ghost" onClick={() => { setGateResult(null); setDnsResult(null); setNotes({}); setPanel({ targetId: t.id, kind: "gate" }); }}>Gate check</Btn>}
                     {canWork && <Btn small onClick={() => { setNotes({}); openRunAll(t); }}>Run everything</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRecon(t); }}>Browser recon</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
@@ -772,6 +832,85 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         ))
                       )}
                     </div>
+                  )}
+                </div>
+              )}
+              {panel.kind === "recon" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Browser recon.</b> A headless browser navigates the target read-only (never submits a form
+                    besides the one optional login step, never follows a link off the target's own origin) and
+                    records every page it visited and every API-looking request it observed. Any secret-looking
+                    value in frontend JS or insecure browser-storage key is recorded by NAME/TYPE only, never by
+                    its value — those show up as normal Findings.
+                  </p>
+                  <div className="row">
+                    <select style={{ width: 220 }} value={reconIdentityId} onChange={(e) => setReconIdentityId(e.target.value)}>
+                      <option value="">No identity (unauthenticated crawl)</option>
+                      {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                    </select>
+                    <Btn small disabled={reconBusy} onClick={() => startReconCrawl(t)}>{reconBusy ? "Starting…" : "Start crawl"}</Btn>
+                    <Btn small kind="ghost" onClick={() => refreshRecon(t)}>Refresh</Btn>
+                    <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn>
+                  </div>
+
+                  {reconCrawls.length === 0 && <p style={{ color: colors.muted, margin: "10px 0 0" }}>No recon crawls yet.</p>}
+                  {reconCrawls.length > 0 && (
+                    <table style={{ marginTop: 10, width: "100%", fontSize: 12 }}>
+                      <thead><tr><th style={{ textAlign: "left" }}>Started</th><th style={{ textAlign: "left" }}>Status</th>
+                        <th>Pages</th><th>Endpoints</th><th /></tr></thead>
+                      <tbody>
+                        {reconCrawls.map((c) => (
+                          <tr key={c.id}>
+                            <td>{fmt(c.startedAt || c.createdAt)}</td>
+                            <td><Badge text={c.status} /></td>
+                            <td style={{ textAlign: "center" }}>{c.pagesDiscovered}</td>
+                            <td style={{ textAlign: "center" }}>{c.endpointsDiscovered}</td>
+                            <td style={{ textAlign: "right" }}>
+                              <Btn small kind="ghost" onClick={() => viewReconCrawl(c)}>View</Btn>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {reconSelected && reconSelected.errorSummary && (
+                    <div style={{ color: colors.bad, marginTop: 10 }}>{reconSelected.errorSummary}</div>
+                  )}
+                  {reconSelected && (
+                    <>
+                      <div className="row" style={{ marginTop: 10 }}>
+                        <b>Discovered pages ({reconPages.length})</b>
+                        <Btn small kind="ghost" onClick={downloadReconExport}>Export JSON</Btn>
+                      </div>
+                      {reconPages.length === 0 && <p style={{ color: colors.muted, margin: "4px 0" }}>None yet.</p>}
+                      {reconPages.length > 0 && (
+                        <table style={{ width: "100%", fontSize: 12, marginBottom: 10 }}>
+                          <thead><tr><th style={{ textAlign: "left" }}>URL</th><th style={{ textAlign: "left" }}>Title</th><th>Forms</th></tr></thead>
+                          <tbody>
+                            {reconPages.map((p) => (
+                              <tr key={p.id}><td style={{ wordBreak: "break-all" }}>{p.url}</td><td>{p.title}</td>
+                                <td style={{ textAlign: "center" }}>{p.formsCount}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                      <b>Discovered endpoints ({reconEndpoints.length})</b>
+                      {reconEndpoints.length === 0 && <p style={{ color: colors.muted, margin: "4px 0" }}>None yet.</p>}
+                      {reconEndpoints.length > 0 && (
+                        <table style={{ width: "100%", fontSize: 12 }}>
+                          <thead><tr><th style={{ textAlign: "left" }}>Method</th><th style={{ textAlign: "left" }}>URL</th>
+                            <th>Status</th><th>Auth</th></tr></thead>
+                          <tbody>
+                            {reconEndpoints.map((e) => (
+                              <tr key={e.id}><td>{e.method}</td><td style={{ wordBreak: "break-all" }}>{e.url}</td>
+                                <td style={{ textAlign: "center" }}>{e.responseStatus ?? "—"}</td>
+                                <td style={{ textAlign: "center" }}>{e.authIndicator ? "yes" : "no"}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </>
                   )}
                 </div>
               )}

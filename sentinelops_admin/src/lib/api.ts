@@ -182,6 +182,15 @@ export const api = {
   runIdEnumProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/id-enum-probes/${probeId}/run`),
 
+  // Browser-based reconnaissance / API discovery engine (Playwright). Read-only crawl, no attack payload.
+  startRecon: (id: string, tid: string, identityId: string | null) =>
+    post(`/engagements/${id}/targets/${tid}/recon/start`, { identityId }),
+  listReconCrawls: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/recon`),
+  getReconCrawl: (crawlId: string) => request<any>(`/recon/${crawlId}`),
+  getReconPages: (crawlId: string) => request<any[]>(`/recon/${crawlId}/pages`),
+  getReconEndpoints: (crawlId: string) => request<any[]>(`/recon/${crawlId}/endpoints`),
+  exportRecon: (crawlId: string) => request<any>(`/recon/${crawlId}/export`),
+
   // Phase 3: FILE-06 (extension / type bypass on file upload).
   uploadProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/upload-probes`),
   createUploadProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/upload-probes`, p),

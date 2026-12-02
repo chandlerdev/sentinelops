@@ -1,0 +1,55 @@
+package com.sentinelops.controller;
+
+import com.sentinelops.service.ReconCrawlService;
+import com.sentinelops.util.CurrentUser;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/** Browser-based reconnaissance / API discovery engine: see {@link ReconCrawlService}. */
+@RestController
+@RequestMapping("/api")
+public class ReconController {
+
+    public record StartRequest(String identityId) {}
+
+    private final ReconCrawlService service;
+
+    public ReconController(ReconCrawlService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/engagements/{id}/targets/{tid}/recon/start")
+    public ResponseEntity<ReconCrawlService.View> start(@PathVariable String id, @PathVariable String tid,
+                                                        @RequestBody(required = false) StartRequest req) {
+        String identityId = req == null ? null : req.identityId();
+        var v = service.start(id, tid, identityId, CurrentUser.email());
+        return ResponseEntity.status(202).body(v);
+    }
+
+    @GetMapping("/engagements/{id}/targets/{tid}/recon")
+    public List<ReconCrawlService.View> list(@PathVariable String id, @PathVariable String tid) {
+        return service.list(id, tid);
+    }
+
+    @GetMapping("/recon/{crawlId}")
+    public ReconCrawlService.View get(@PathVariable String crawlId) {
+        return service.get(crawlId);
+    }
+
+    @GetMapping("/recon/{crawlId}/pages")
+    public List<ReconCrawlService.PageView> pages(@PathVariable String crawlId) {
+        return service.pages(crawlId);
+    }
+
+    @GetMapping("/recon/{crawlId}/endpoints")
+    public List<ReconCrawlService.EndpointView> endpoints(@PathVariable String crawlId) {
+        return service.endpoints(crawlId);
+    }
+
+    @GetMapping("/recon/{crawlId}/export")
+    public ReconCrawlService.ExportView export(@PathVariable String crawlId) {
+        return service.export(crawlId);
+    }
+}

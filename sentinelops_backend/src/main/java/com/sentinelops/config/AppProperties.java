@@ -119,6 +119,11 @@ public class AppProperties {
          * on a network with internet access, but lab scans will fail with "no templates provided for scan").
          */
         private String nucleiTemplatesDir = "";
+        /** Browser-based recon/API-discovery engine (Playwright Java), run the same way as every other tool. */
+        private String reconImage = "sentinelops/recon-runner:latest";
+        /** Hard cap on pages visited in one crawl, enforced inside the container itself. */
+        private int reconMaxPages = 25;
+        private int reconTimeoutMinutes = 15;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }
@@ -154,6 +159,12 @@ public class AppProperties {
         public void setNpmAuditTimeoutSeconds(int v) { this.npmAuditTimeoutSeconds = Math.max(5, v); }
         public String getNucleiTemplatesDir() { return nucleiTemplatesDir; }
         public void setNucleiTemplatesDir(String v) { this.nucleiTemplatesDir = v == null ? "" : v; }
+        public String getReconImage() { return reconImage; }
+        public void setReconImage(String v) { this.reconImage = v; }
+        public int getReconMaxPages() { return reconMaxPages; }
+        public void setReconMaxPages(int v) { this.reconMaxPages = Math.max(1, v); }
+        public int getReconTimeoutMinutes() { return reconTimeoutMinutes; }
+        public void setReconTimeoutMinutes(int v) { this.reconTimeoutMinutes = Math.max(1, v); }
     }
 
     public static class Verification {
