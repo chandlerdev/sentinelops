@@ -442,6 +442,28 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       if (fresh) { setReconSelected(fresh); viewReconCrawl(fresh); }
     }
   }
+  // Section 7 of the recon spec: make a discovered endpoint directly usable by the EXISTING IDOR / business-
+  // logic probes, instead of building a second testing engine - reuse, never duplicate.
+  function guessIdUrlTemplate(url: string): string {
+    try {
+      const u = new URL(url);
+      const parts = u.pathname.split("/");
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (/^\d+$/.test(parts[i])) { parts[i] = "{id}"; u.pathname = parts.join("/"); return u.toString(); }
+      }
+    } catch { /* not a parseable absolute URL; fall through */ }
+    return url;
+  }
+  async function useEndpointInIdor(t: any, e: any) {
+    setNotes({});
+    await openIdor(t);
+    setIdorForm((f: any) => ({ ...f, urlTemplate: guessIdUrlTemplate(e.url), method: e.method }));
+  }
+  async function useEndpointInBusiness(t: any, e: any) {
+    setNotes({});
+    await openBusiness(t);
+    setBusinessForm((f: any) => ({ ...f, requestUrl: e.url }));
+  }
   function downloadReconExport() {
     if (!reconSelected) return;
     api.exportRecon(reconSelected.id).then((data) => {
@@ -900,12 +922,16 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       {reconEndpoints.length > 0 && (
                         <table style={{ width: "100%", fontSize: 12 }}>
                           <thead><tr><th style={{ textAlign: "left" }}>Method</th><th style={{ textAlign: "left" }}>URL</th>
-                            <th>Status</th><th>Auth</th></tr></thead>
+                            <th>Status</th><th>Auth</th><th /></tr></thead>
                           <tbody>
                             {reconEndpoints.map((e) => (
                               <tr key={e.id}><td>{e.method}</td><td style={{ wordBreak: "break-all" }}>{e.url}</td>
                                 <td style={{ textAlign: "center" }}>{e.responseStatus ?? "—"}</td>
-                                <td style={{ textAlign: "center" }}>{e.authIndicator ? "yes" : "no"}</td></tr>
+                                <td style={{ textAlign: "center" }}>{e.authIndicator ? "yes" : "no"}</td>
+                                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                  <Btn small kind="ghost" onClick={() => useEndpointInIdor(t, e)}>Use in IDOR probe</Btn>
+                                  <Btn small kind="ghost" onClick={() => useEndpointInBusiness(t, e)}>Use in business probe</Btn>
+                                </td></tr>
                             ))}
                           </tbody>
                         </table>
