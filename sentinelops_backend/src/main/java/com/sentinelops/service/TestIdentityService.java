@@ -165,6 +165,61 @@ public class TestIdentityService {
         return View.from(i);
     }
 
+    /**
+     * Corrects a misconfigured identity (wrong token path, login URL, field names, ...) in place, so
+     * probes/crawls that already reference this identity's id keep working instead of being orphaned by a
+     * delete-and-recreate. Leaving password blank keeps the currently stored password unchanged.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public View update(String engagementId, String targetId, String identityId, String loginUrl, String usernameField,
+                       String passwordField, String username, String password, String tokenPath,
+                       SessionType sessionType, String probeUrl, String logoutUrl, String logoutMethod, String actor) {
+        Target t = target(engagementId, targetId);
+        TestIdentity i = identity(targetId, identityId);
+
+        String login = sameHostUrl(loginUrl, "Login URL", t, true);
+        String probe = sameHostUrl(probeUrl, "Probe URL", t, false);
+        String logout = sameHostUrl(logoutUrl, "Logout URL", t, false);
+        String lMethod = logoutMethod == null || logoutMethod.isBlank() ? "POST" : logoutMethod.trim().toUpperCase();
+        if (!LOGOUT_METHODS.contains(lMethod)) throw new IllegalArgumentException("Logout method must be GET or POST.");
+
+        String uField = usernameField == null || usernameField.isBlank() ? "email" : usernameField.trim();
+        String pField = passwordField == null || passwordField.isBlank() ? "password" : passwordField.trim();
+        if (!FIELD_NAME.matcher(uField).matches() || !FIELD_NAME.matcher(pField).matches()) {
+            throw new IllegalArgumentException("Field names must start with a letter and contain only letters, digits or '_'.");
+        }
+        if (username == null || username.isBlank() || username.length() > 255) {
+            throw new IllegalArgumentException("Username is required (max 255 characters).");
+        }
+        SessionType st = sessionType == null ? SessionType.HEADER_BEARER : sessionType;
+        String path = null;
+        if (st == SessionType.HEADER_BEARER) {
+            path = tokenPath == null || tokenPath.isBlank() ? "token" : tokenPath.trim();
+            if (!TOKEN_PATH.matcher(path).matches()) {
+                throw new IllegalArgumentException("Token path may only contain letters, digits, '.' or '_'.");
+            }
+        }
+
+        i.setLoginUrl(login);
+        i.setUsernameField(uField);
+        i.setPasswordField(pField);
+        i.setUsername(username.trim());
+        if (password != null && !password.isBlank()) {
+            if (password.length() > 500) throw new IllegalArgumentException("Password must be at most 500 characters.");
+            i.setEncPassword(new SecretBox(props.getSecurity().getSecretKey()).encrypt(password));
+        }
+        i.setTokenPath(path);
+        i.setSessionType(st);
+        i.setProbeUrl(probe);
+        i.setLogoutUrl(logout);
+        i.setLogoutMethod(lMethod);
+        identities.save(i);
+        audit.record(actor, "test_identity.updated", "Target", targetId,
+                "label=" + i.getLabel() + " loginUrl=" + i.getLoginUrl() + " tokenPath=" + path); // never the password
+        return View.from(i);
+    }
+
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
     @Transactional
     public void delete(String engagementId, String targetId, String identityId, String actor) {

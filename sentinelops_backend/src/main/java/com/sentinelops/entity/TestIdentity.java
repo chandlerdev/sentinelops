@@ -88,15 +88,25 @@ public class TestIdentity {
     public String getLabel() { return label; }
     public void setLabel(String v) { this.label = v; }
     public String getLoginUrl() { return loginUrl; }
+    public void setLoginUrl(String v) { this.loginUrl = v; }
     public String getUsernameField() { return usernameField; }
+    public void setUsernameField(String v) { this.usernameField = v; }
     public String getPasswordField() { return passwordField; }
+    public void setPasswordField(String v) { this.passwordField = v; }
     public String getUsername() { return username; }
+    public void setUsername(String v) { this.username = v; }
     public String getEncPassword() { return encPassword; }
+    public void setEncPassword(String v) { this.encPassword = v; }
     public String getTokenPath() { return tokenPath; }
+    public void setTokenPath(String v) { this.tokenPath = v; }
     public SessionType getSessionType() { return sessionType; }
+    public void setSessionType(SessionType v) { this.sessionType = v; }
     public String getProbeUrl() { return probeUrl; }
+    public void setProbeUrl(String v) { this.probeUrl = v; }
     public String getLogoutUrl() { return logoutUrl; }
+    public void setLogoutUrl(String v) { this.logoutUrl = v; }
     public String getLogoutMethod() { return logoutMethod; }
+    public void setLogoutMethod(String v) { this.logoutMethod = v; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
 }

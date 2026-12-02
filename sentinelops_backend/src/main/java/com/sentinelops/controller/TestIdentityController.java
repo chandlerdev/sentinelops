@@ -2,6 +2,7 @@ package com.sentinelops.controller;
 
 import com.sentinelops.dto.TestIdentityDtos.RenameRequest;
 import com.sentinelops.dto.TestIdentityDtos.TestIdentityRequest;
+import com.sentinelops.dto.TestIdentityDtos.UpdateRequest;
 import com.sentinelops.service.LogicTestService;
 import com.sentinelops.service.TestIdentityService;
 import com.sentinelops.util.CurrentUser;
@@ -45,6 +46,15 @@ public class TestIdentityController {
     public TestIdentityService.View rename(@PathVariable String id, @PathVariable String tid,
                                            @PathVariable String identityId, @Valid @RequestBody RenameRequest r) {
         return identities.rename(id, tid, identityId, r.label(), CurrentUser.email());
+    }
+
+    /** Corrects a misconfigured identity (wrong token path, login URL, field names, ...) in place. */
+    @PutMapping("/{identityId}")
+    public TestIdentityService.View update(@PathVariable String id, @PathVariable String tid,
+                                           @PathVariable String identityId, @Valid @RequestBody UpdateRequest r) {
+        return identities.update(id, tid, identityId, r.loginUrl(), r.usernameField(), r.passwordField(),
+                r.username(), r.password(), r.tokenPath(), r.sessionType(), r.probeUrl(), r.logoutUrl(),
+                r.logoutMethod(), CurrentUser.email());
     }
 
     @DeleteMapping("/{identityId}")

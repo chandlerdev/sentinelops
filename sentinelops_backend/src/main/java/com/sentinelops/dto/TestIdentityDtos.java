@@ -21,4 +21,17 @@ public final class TestIdentityDtos {
             @Size(max = 8) String logoutMethod) {}
 
     public record RenameRequest(@NotBlank @Size(max = 64) String label) {}
+
+    /** Like {@link TestIdentityRequest} but password is optional: blank keeps the currently stored one. */
+    public record UpdateRequest(
+            @NotBlank @Size(max = 512) String loginUrl,
+            @Size(max = 64) String usernameField,
+            @Size(max = 64) String passwordField,
+            @NotBlank @Size(max = 255) String username,
+            @Size(max = 500) String password,
+            @Size(max = 128) String tokenPath,
+            SessionType sessionType,
+            @Size(max = 512) String probeUrl,
+            @Size(max = 512) String logoutUrl,
+            @Size(max = 8) String logoutMethod) {}
 }

@@ -160,6 +160,8 @@ export const api = {
     del(`/engagements/${id}/targets/${tid}/identities/${identityId}`),
   renameTestIdentity: (id: string, tid: string, identityId: string, label: string) =>
     put(`/engagements/${id}/targets/${tid}/identities/${identityId}/label`, { label }),
+  updateTestIdentity: (id: string, tid: string, identityId: string, p: any) =>
+    put(`/engagements/${id}/targets/${tid}/identities/${identityId}`, p),
   testIdentityLogin: (id: string, tid: string, identityId: string) =>
     post(`/engagements/${id}/targets/${tid}/identities/${identityId}/test-login`),
   // Phase 1: AUTH-11 (JWT manipulation) and AUTH-12 (logout session reuse).

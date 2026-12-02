@@ -234,6 +234,17 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     const r = await run("panel", () => api.renameTestIdentity(id, t.id, identityId, label), "Renamed.");
     if (r) { setRenameLabel({ ...renameLabel, [identityId]: "" }); setIdentities(await api.testIdentities(id, t.id)); }
   }
+  const [editTokenPath, setEditTokenPath] = useState<Record<string, string>>({});
+  async function saveTokenPath(t: any, idt: any) {
+    const tokenPath = (editTokenPath[idt.id] ?? "").trim();
+    if (!tokenPath) return;
+    const r = await run("panel", () => api.updateTestIdentity(id, t.id, idt.id, {
+      loginUrl: idt.loginUrl, usernameField: idt.usernameField, passwordField: idt.passwordField,
+      username: idt.username, password: "", tokenPath, sessionType: idt.sessionType,
+      probeUrl: idt.probeUrl, logoutUrl: idt.logoutUrl, logoutMethod: idt.logoutMethod,
+    }), "Token path updated.");
+    if (r) { setEditTokenPath({ ...editTokenPath, [idt.id]: "" }); setIdentities(await api.testIdentities(id, t.id)); }
+  }
   async function tryLogin(t: any, identityId: string) {
     setNotes({});
     try {
@@ -1026,6 +1037,13 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                                value={renameLabel[idt.id] || ""}
                                onChange={(e) => setRenameLabel({ ...renameLabel, [idt.id]: e.target.value })} />
                         <Btn small kind="ghost" disabled={!(renameLabel[idt.id] || "").trim()} onClick={() => renameIdentity(t, idt.id)}>Rename</Btn>
+                      </div>
+                      <div style={{ marginTop: 4, display: "flex", gap: 6, alignItems: "center" }}>
+                        <span style={{ color: colors.muted, fontSize: 12 }}>Token path: {idt.tokenPath || "—"}</span>
+                        <input placeholder='e.g. "data.access_token"' style={{ width: 160 }}
+                               value={editTokenPath[idt.id] || ""}
+                               onChange={(e) => setEditTokenPath({ ...editTokenPath, [idt.id]: e.target.value })} />
+                        <Btn small kind="ghost" disabled={!(editTokenPath[idt.id] || "").trim()} onClick={() => saveTokenPath(t, idt)}>Save</Btn>
                       </div>
                       <div style={{ marginTop: 4 }}>
                         <Btn small kind="ghost" onClick={() => tryLogin(t, idt.id)}>Test login</Btn>
