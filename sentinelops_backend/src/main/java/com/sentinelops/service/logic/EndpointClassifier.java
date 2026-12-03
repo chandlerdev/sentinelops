@@ -34,6 +34,9 @@ public class EndpointClassifier {
             "tickets", "ticket", "appointments", "appointment", "subscriptions", "subscription",
             "carts", "wishlists", "wishlist", "coupons", "coupon", "documents", "document", "files", "file");
 
+    /** "Myself" keywords (e.g. "/profile/me") are never an id, even right after a collection noun. */
+    private static final Set<String> SELF_REFERENCE_WORDS = Set.of("me", "mine", "my", "self", "current");
+
     public record Result(boolean stateChanging, boolean resourceBased, String resourceIdSegment) {
         public String pathParamsSummary() {
             return resourceIdSegment == null ? null : "id=" + resourceIdSegment;
@@ -60,6 +63,9 @@ public class EndpointClassifier {
             if (seg.isBlank()) continue;
             if (NUMERIC.matcher(seg).matches() || UUID_SHAPE.matcher(seg).matches()) {
                 return new Result(stateChanging, true, seg);
+            }
+            if (SELF_REFERENCE_WORDS.contains(seg.toLowerCase(Locale.ROOT))) {
+                continue;
             }
             if (i > 0 && COLLECTION_NOUNS.contains(parts[i - 1].toLowerCase(Locale.ROOT))) {
                 return new Result(stateChanging, true, seg);
