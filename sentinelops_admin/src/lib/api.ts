@@ -188,6 +188,8 @@ export const api = {
   startRecon: (id: string, tid: string, identityId: string | null) =>
     post(`/engagements/${id}/targets/${tid}/recon/start`, { identityId }),
   listReconCrawls: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/recon`),
+  deleteReconCrawl: (id: string, tid: string, crawlId: string) =>
+    del(`/engagements/${id}/targets/${tid}/recon/${crawlId}`),
   getReconCrawl: (crawlId: string) => request<any>(`/recon/${crawlId}`),
   getReconPages: (crawlId: string) => request<any[]>(`/recon/${crawlId}/pages`),
   getReconEndpoints: (crawlId: string) => request<any[]>(`/recon/${crawlId}/endpoints`),

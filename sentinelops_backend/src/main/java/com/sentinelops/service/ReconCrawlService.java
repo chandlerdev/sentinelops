@@ -143,4 +143,20 @@ public class ReconCrawlService {
                 pages.findByCrawlIdOrderByDiscoveredAtAsc(crawlId).stream().map(PageView::from).toList(),
                 endpoints.findByCrawlIdOrderByDiscoveredAtAsc(crawlId).stream().map(EndpointView::from).toList());
     }
+
+    /**
+     * Deletes a crawl and the pages/endpoints it discovered (DB cascade). Never touches Test Identities,
+     * IDOR probes, or Findings — those are independent rows, not foreign-keyed to the crawl. Lets a tester
+     * re-run a clean crawl with the SAME identity without recreating it.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public void delete(String engagementId, String targetId, String crawlId, String actor) {
+        ReconCrawl c = crawl(crawlId);
+        if (!c.getTargetId().equals(targetId) || !c.getEngagementId().equals(engagementId)) {
+            throw new NotFoundException("Recon crawl not found");
+        }
+        crawls.delete(c);
+        audit.record(actor, "recon.deleted", "Target", targetId, "crawl=" + crawlId);
+    }
 }

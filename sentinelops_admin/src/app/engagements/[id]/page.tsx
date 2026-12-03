@@ -459,6 +459,22 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       if (fresh) { setReconSelected(fresh); viewReconCrawl(fresh); }
     }
   }
+  // Clears crawl results only (recon_crawl cascades to its pages/endpoints in the DB); Test Identities,
+  // IDOR probes and Findings are separate rows and are never touched, so the same identity can re-crawl clean.
+  async function deleteReconCrawl(t: any, crawl: any) {
+    if (!confirm("Delete this crawl and its discovered pages/endpoints? Test identities and any IDOR/business probes are kept.")) return;
+    try {
+      await api.deleteReconCrawl(id, t.id, crawl.id);
+      const list = await api.listReconCrawls(id, t.id);
+      setReconCrawls(list);
+      if (reconSelected?.id === crawl.id) {
+        setReconSelected(null);
+        setReconPages([]);
+        setReconEndpoints([]);
+        if (list.length > 0) await viewReconCrawl(list[0]);
+      }
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
   // Section 7 of the recon spec: make a discovered endpoint directly usable by the EXISTING IDOR / business-
   // logic probes, instead of building a second testing engine - reuse, never duplicate.
   function guessIdUrlTemplate(url: string): string {
@@ -933,7 +949,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                             <td style={{ textAlign: "center" }}>{c.pagesDiscovered}</td>
                             <td style={{ textAlign: "center" }}>{c.endpointsDiscovered}</td>
                             <td style={{ textAlign: "right" }}>
-                              <Btn small kind="ghost" onClick={() => viewReconCrawl(c)}>View</Btn>
+                              <Btn small kind="ghost" onClick={() => viewReconCrawl(c)}>View</Btn>{" "}
+                              <Btn small kind="danger" onClick={() => deleteReconCrawl(t, c)}>Delete</Btn>
                             </td>
                           </tr>
                         ))}

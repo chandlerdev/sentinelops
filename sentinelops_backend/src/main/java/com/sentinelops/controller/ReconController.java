@@ -33,6 +33,13 @@ public class ReconController {
         return service.list(id, tid);
     }
 
+    /** Deletes a crawl + its pages/endpoints only; Test Identities, IDOR probes and Findings are untouched. */
+    @DeleteMapping("/engagements/{id}/targets/{tid}/recon/{crawlId}")
+    public ResponseEntity<Void> delete(@PathVariable String id, @PathVariable String tid, @PathVariable String crawlId) {
+        service.delete(id, tid, crawlId, CurrentUser.email());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/recon/{crawlId}")
     public ReconCrawlService.View get(@PathVariable String crawlId) {
         return service.get(crawlId);
