@@ -62,7 +62,7 @@ public final class ReconRunnerMain {
         try (Playwright playwright = Playwright.create()) {
             Browser browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
             try {
-                new ReconRunnerMain(config, result).run(browser);
+                new ReconRunnerMain(config, result, outDir).run(browser);
             } finally {
                 browser.close();
             }
@@ -85,11 +85,13 @@ public final class ReconRunnerMain {
     private final Set<String> seenEndpoints = new LinkedHashSet<>(); // "METHOD url"
     private final Set<String> inspectedScripts = new LinkedHashSet<>();
     private final Deque<String[]> queue = new ArrayDeque<>(); // {url, sourceLinkFrom}
+    private final LiveScreenshot liveScreenshot;
     private volatile String currentPageUrl = "";
 
-    private ReconRunnerMain(Config config, ReconResult result) {
+    private ReconRunnerMain(Config config, ReconResult result, Path outDir) {
         this.config = config;
         this.result = result;
+        this.liveScreenshot = new LiveScreenshot(outDir);
     }
 
     private void run(Browser browser) {
@@ -139,6 +141,7 @@ public final class ReconRunnerMain {
             result.errors.add("Could not load " + url + ": " + brief(ex.getMessage()));
             return;
         }
+        liveScreenshot.capture(page); // observational only - see LiveScreenshot's class-level notes
 
         String title = safe(() -> page.title());
         int formsCount = safe(() -> (int) page.locator("form").count());

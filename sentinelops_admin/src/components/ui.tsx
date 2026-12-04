@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getRole, getToken, Role } from "@/lib/api";
+import { api, getRole, getToken, Role } from "@/lib/api";
 
 // Colours are CSS variables (see app/globals.css) so the dark/light theme switch reaches inline styles too.
 export const colors = {
@@ -87,6 +87,53 @@ export function Msg({ err, ok }: { err?: string | null; ok?: string | null }) {
 
 export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
+}
+
+/**
+ * "Watch it live" slideshow for a browser-recon crawl or a guided-flow run: polls that run's single
+ * latest preview JPEG about once a second while `active` (status QUEUED/RUNNING) is true, and renders it.
+ * Not a video stream - each poll is a fresh, independent frame (see api.ts's reconLiveFrame /
+ * businessFlowLiveFrame, and the recon-runner module's LiveScreenshot that produces them). Shows nothing
+ * - never a broken-image icon - until the first frame lands (the first second or two of a run has none
+ * yet), and stops polling as soon as `active` goes false.
+ */
+export function LiveFrame({ kind, id, active }: { kind: "recon" | "flow"; id: string | null; active: boolean }) {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!active || !id) { setSrc(null); return; }
+    let current: string | null = null;
+    let cancelled = false;
+    const tick = () => {
+      const frame = kind === "recon" ? api.reconLiveFrame(id) : api.businessFlowLiveFrame(id);
+      frame.then((url) => {
+        if (cancelled) { if (url) URL.revokeObjectURL(url); return; }
+        if (url) {
+          const prev = current;
+          current = url;
+          setSrc(url);
+          if (prev) URL.revokeObjectURL(prev);
+        }
+      });
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (current) URL.revokeObjectURL(current);
+    };
+  }, [active, id, kind]);
+
+  if (!active || !src) return null;
+  return (
+    <img
+      src={src}
+      alt="Live browser preview"
+      onError={() => setSrc(null)}
+      style={{ maxWidth: "100%", marginTop: 8, display: "block", border: `1px solid ${colors.border}`, borderRadius: 6 }}
+    />
+  );
 }
 
 export function fmt(d?: string | null) {

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { SeverityBars, Stat } from "@/components/charts";
 import {
-  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, Msg, useSession, useValidation,
+  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, LiveFrame, Msg, useSession, useValidation,
 } from "@/components/ui";
 
 const METHODS = ["WEB", "API", "NETWORK", "TLS"];
@@ -459,6 +459,18 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       if (fresh) { setReconSelected(fresh); viewReconCrawl(fresh); }
     }
   }
+  // While any recon crawl is queued or running, auto-refresh status every ~2s (so the "watch it live"
+  // frame below knows when to stop polling too), same pattern the flow-runs list uses.
+  const reconBusyPoll = panel?.kind === "recon" && reconCrawls.some((c) => c.status === "QUEUED" || c.status === "RUNNING");
+  useEffect(() => {
+    if (!reconBusyPoll) return;
+    const t = setInterval(() => {
+      const target = targets.find((x: any) => x.id === panel?.targetId);
+      if (target) refreshRecon(target);
+    }, 2000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconBusyPoll, panel?.targetId]);
   // Clears crawl results only (recon_crawl cascades to its pages/endpoints in the DB); Test Identities,
   // IDOR probes and Findings are separate rows and are never touched, so the same identity can re-crawl clean.
   async function deleteReconCrawl(t: any, crawl: any) {
@@ -1106,6 +1118,9 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                   {reconSelected && reconSelected.errorSummary && (
                     <div style={{ color: colors.bad, marginTop: 10 }}>{reconSelected.errorSummary}</div>
                   )}
+                  {reconSelected && (reconSelected.status === "QUEUED" || reconSelected.status === "RUNNING") && (
+                    <LiveFrame kind="recon" id={reconSelected.id} active />
+                  )}
                   {reconSelected && (
                     <>
                       <div className="row" style={{ marginTop: 10 }}>
@@ -1612,6 +1627,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                           </tbody>
                         </table>
                       )}
+                      {(() => {
+                        const liveRun = flowRuns.find((r) => r.status === "RUNNING") || flowRuns.find((r) => r.status === "QUEUED");
+                        return liveRun ? <LiveFrame kind="flow" id={liveRun.id} active /> : null;
+                      })()}
                       {flowCrossCheckResult && (
                         <div style={{ marginTop: 10, fontSize: 12 }}>
                           {flowCrossCheckResult.error ? (

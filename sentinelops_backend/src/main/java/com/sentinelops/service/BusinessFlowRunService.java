@@ -9,6 +9,7 @@ import com.sentinelops.entity.TestIdentity;
 import com.sentinelops.exception.NotFoundException;
 import com.sentinelops.repository.BusinessFlowRunRepository;
 import com.sentinelops.service.logic.FlowStepValidator;
+import com.sentinelops.service.scanner.LiveFrameReader;
 import com.sentinelops.util.UrlTemplates;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -147,6 +148,20 @@ public class BusinessFlowRunService {
         BusinessFlowRun r = runs.findById(runId).orElseThrow(() -> new NotFoundException("Business flow run not found"));
         access.requireEngagement(r.getEngagementId());
         return View.from(r);
+    }
+
+    /**
+     * Serves the run's current "watch it live" frame straight from its own work dir (see
+     * {@link LiveFrameReader}) - the frame is never stored in the database, only ever overwritten on disk
+     * by the recon-runner container. Returns {@code null} (caller should respond 204) if the run isn't
+     * RUNNING, or no frame has landed yet. Same flat-by-id, engagement-scoped lookup shape as {@link #get}.
+     */
+    @Transactional(readOnly = true)
+    public byte[] liveFrame(String runId) {
+        BusinessFlowRun r = runs.findById(runId).orElseThrow(() -> new NotFoundException("Business flow run not found"));
+        access.requireEngagement(r.getEngagementId());
+        if (r.getStatus() != ReconStatus.RUNNING) return null;
+        return LiveFrameReader.readLatestFrame(r.getWorkDir());
     }
 
     /**

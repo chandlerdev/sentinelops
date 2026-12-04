@@ -9,8 +9,11 @@ import com.sentinelops.repository.TestIdentityRepository;
 import com.sentinelops.service.logic.FlowStepValidator;
 import com.sentinelops.service.logic.LoginFlowRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -251,5 +254,48 @@ class BusinessFlowRunServiceTest {
         assertEquals(1, result.runResult().vulnerableCount());
         verify(idorProbes).create(eq("e1"), eq("t1"), anyString(), eq("https://app.example.com/api/orders/{id}"),
                 eq("GET"), eq(null), eq("idA"), eq("101"), eq("idB"), eq("102"), anyString());
+    }
+
+    // ---- "watch it live" frame serving (see LiveFrameReader) ----
+
+    @Test
+    void liveFrameReadsTheCurrentJpegWhileTheRunIsRunning(@TempDir Path dir) throws Exception {
+        Files.write(dir.resolve("live.jpg"), new byte[] { 1, 2, 3 });
+        BusinessFlowRun run = new BusinessFlowRun("run1", "e1", "t1", "r1", "i1", 3, "tess");
+        run.setStatus(ReconStatus.RUNNING);
+        run.setWorkDir(dir.toString());
+        var runs = mock(BusinessFlowRunRepository.class);
+        when(runs.findById("run1")).thenReturn(Optional.of(run));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), mock(SettingsService.class),
+                mock(BusinessFlowRecipeService.class), runs, mock(IdorProbeService.class), mock(LogicTestService.class));
+
+        assertArrayEquals(new byte[] { 1, 2, 3 }, svc.liveFrame("run1"));
+    }
+
+    @Test
+    void liveFrameIsNullOnceTheRunHasLeftRunningEvenIfTheOldFrameIsStillOnDisk(@TempDir Path dir) throws Exception {
+        Files.write(dir.resolve("live.jpg"), new byte[] { 1, 2, 3 });
+        BusinessFlowRun run = new BusinessFlowRun("run1", "e1", "t1", "r1", "i1", 3, "tess");
+        run.setStatus(ReconStatus.SUCCEEDED);
+        run.setWorkDir(dir.toString());
+        var runs = mock(BusinessFlowRunRepository.class);
+        when(runs.findById("run1")).thenReturn(Optional.of(run));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), mock(SettingsService.class),
+                mock(BusinessFlowRecipeService.class), runs, mock(IdorProbeService.class), mock(LogicTestService.class));
+
+        assertNull(svc.liveFrame("run1"));
+    }
+
+    @Test
+    void liveFrameIsNullWhenRunningButNoFrameHasLandedYet(@TempDir Path dir) {
+        BusinessFlowRun run = new BusinessFlowRun("run1", "e1", "t1", "r1", "i1", 3, "tess");
+        run.setStatus(ReconStatus.RUNNING);
+        run.setWorkDir(dir.toString());
+        var runs = mock(BusinessFlowRunRepository.class);
+        when(runs.findById("run1")).thenReturn(Optional.of(run));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), mock(SettingsService.class),
+                mock(BusinessFlowRecipeService.class), runs, mock(IdorProbeService.class), mock(LogicTestService.class));
+
+        assertNull(svc.liveFrame("run1"));
     }
 }

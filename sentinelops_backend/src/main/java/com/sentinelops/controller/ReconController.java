@@ -2,6 +2,8 @@ package com.sentinelops.controller;
 
 import com.sentinelops.service.ReconCrawlService;
 import com.sentinelops.util.CurrentUser;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -58,5 +60,20 @@ public class ReconController {
     @GetMapping("/recon/{crawlId}/export")
     public ReconCrawlService.ExportView export(@PathVariable String crawlId) {
         return service.export(crawlId);
+    }
+
+    /** "Watch it live" slideshow frame: the single latest JPEG captured by the recon-runner container
+     *  while this crawl is RUNNING, re-read from disk on every call. 204 if there's no frame yet (or the
+     *  crawl isn't RUNNING) so the frontend can show a placeholder instead of a broken image. */
+    @GetMapping("/recon/{crawlId}/live-frame")
+    public ResponseEntity<byte[]> liveFrame(@PathVariable String crawlId) {
+        byte[] frame = service.liveFrame(crawlId);
+        if (frame == null) {
+            return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(frame);
     }
 }

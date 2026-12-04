@@ -5,6 +5,7 @@ import com.sentinelops.exception.NotFoundException;
 import com.sentinelops.repository.DiscoveredEndpointRepository;
 import com.sentinelops.repository.DiscoveredPageRepository;
 import com.sentinelops.repository.ReconCrawlRepository;
+import com.sentinelops.service.scanner.LiveFrameReader;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -122,6 +123,19 @@ public class ReconCrawlService {
     @Transactional(readOnly = true)
     public View get(String crawlId) {
         return View.from(crawl(crawlId));
+    }
+
+    /**
+     * Serves the crawl's current "watch it live" frame straight from its own work dir (see
+     * {@link LiveFrameReader}) - the frame is never stored in the database, only ever overwritten on disk
+     * by the recon-runner container. Returns {@code null} (caller should respond 204) if the crawl isn't
+     * RUNNING, or no frame has landed yet.
+     */
+    @Transactional(readOnly = true)
+    public byte[] liveFrame(String crawlId) {
+        ReconCrawl c = crawl(crawlId);
+        if (c.getStatus() != ReconStatus.RUNNING) return null;
+        return LiveFrameReader.readLatestFrame(c.getWorkDir());
     }
 
     @Transactional(readOnly = true)

@@ -5,8 +5,11 @@ import com.sentinelops.entity.*;
 import com.sentinelops.repository.*;
 import com.sentinelops.service.logic.LoginFlowRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -102,6 +105,46 @@ class ReconCrawlServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> svc.start("e1", "t1", null, "tess@x.com"));
         verifyNoInteractions(gate);
+    }
+
+    // ---- "watch it live" frame serving (see LiveFrameReader) ----
+
+    @Test
+    void liveFrameReadsTheCurrentJpegWhileTheCrawlIsRunning(@TempDir Path dir) throws Exception {
+        Files.write(dir.resolve("live.jpg"), new byte[] { 1, 2, 3 });
+        ReconCrawl c = new ReconCrawl("c1", "e1", "t1", null, "tess");
+        c.setStatus(ReconStatus.RUNNING);
+        c.setWorkDir(dir.toString());
+        var crawls = mock(ReconCrawlRepository.class);
+        when(crawls.findById("c1")).thenReturn(Optional.of(c));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), crawls);
+
+        assertArrayEquals(new byte[] { 1, 2, 3 }, svc.liveFrame("c1"));
+    }
+
+    @Test
+    void liveFrameIsNullOnceTheCrawlHasLeftRunningEvenIfTheOldFrameIsStillOnDisk(@TempDir Path dir) throws Exception {
+        Files.write(dir.resolve("live.jpg"), new byte[] { 1, 2, 3 });
+        ReconCrawl c = new ReconCrawl("c1", "e1", "t1", null, "tess");
+        c.setStatus(ReconStatus.SUCCEEDED);
+        c.setWorkDir(dir.toString());
+        var crawls = mock(ReconCrawlRepository.class);
+        when(crawls.findById("c1")).thenReturn(Optional.of(c));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), crawls);
+
+        assertNull(svc.liveFrame("c1"));
+    }
+
+    @Test
+    void liveFrameIsNullWhenRunningButNoFrameHasLandedYet(@TempDir Path dir) {
+        ReconCrawl c = new ReconCrawl("c1", "e1", "t1", null, "tess");
+        c.setStatus(ReconStatus.RUNNING);
+        c.setWorkDir(dir.toString());
+        var crawls = mock(ReconCrawlRepository.class);
+        when(crawls.findById("c1")).thenReturn(Optional.of(c));
+        var svc = service(mock(TestIdentityService.class), mock(AuthorizationGateService.class), crawls);
+
+        assertNull(svc.liveFrame("c1"));
     }
 
     // ---- helpers ----

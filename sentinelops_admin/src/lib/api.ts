@@ -110,6 +110,25 @@ async function downloadPdf(path: string, fallbackName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/**
+ * Fetches a "watch it live" preview frame (binary JPEG) with the bearer token baked in (a plain
+ * `<img src>` cannot send it), and hands back a blob: URL the caller can set as the image's src - or null
+ * if there's no frame yet (204), the run isn't live, or the request fails for any reason (e.g. an expired
+ * token; this is a cheap, best-effort preview, so it never signs the user out or throws). The caller owns
+ * the returned blob: URL and must revoke it once done (e.g. when a newer frame replaces it, or on unmount).
+ */
+async function fetchLiveFrame(path: string): Promise<string | null> {
+  const token = getToken();
+  if (token && isExpired(token)) return null;
+  try {
+    const res = await fetch(`${BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok || res.status === 204) return null;
+    return URL.createObjectURL(await res.blob());
+  } catch {
+    return null;
+  }
+}
+
 export type Health ={ status: string; service: string; version: string; database: string; time: string };
 
 export const api = {
@@ -194,6 +213,9 @@ export const api = {
   getReconPages: (crawlId: string) => request<any[]>(`/recon/${crawlId}/pages`),
   getReconEndpoints: (crawlId: string) => request<any[]>(`/recon/${crawlId}/endpoints`),
   exportRecon: (crawlId: string) => request<any>(`/recon/${crawlId}/export`),
+  // "Watch it live" slideshow: the crawl container's single latest JPEG, re-fetched about once a second
+  // while the crawl is QUEUED/RUNNING (see LiveFrame in components/ui.tsx).
+  reconLiveFrame: (crawlId: string) => fetchLiveFrame(`/recon/${crawlId}/live-frame`),
 
   // Task 6: target-wide, deduplicated API inventory built from recon-discovered endpoints.
   discoveredEndpoints: (id: string, tid: string) =>
@@ -217,6 +239,9 @@ export const api = {
   getBusinessFlowRun: (runId: string) => request<any>(`/business-flow-runs/${runId}`),
   crossCheckBusinessFlowIdor: (id: string, tid: string, recipeId: string) =>
     post(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}/cross-check-idor`),
+  // "Watch it live" slideshow: the flow container's single latest JPEG, re-fetched about once a second
+  // while the run is QUEUED/RUNNING (see LiveFrame in components/ui.tsx).
+  businessFlowLiveFrame: (runId: string) => fetchLiveFrame(`/business-flow-runs/${runId}/live-frame`),
 
   // Phase 3: FILE-06 (extension / type bypass on file upload).
   uploadProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/upload-probes`),

@@ -73,12 +73,14 @@ public final class FlowRunnerMain {
     private final FlowConfig config;
     private final FlowResult result;
     private final Path outDir;
+    private final LiveScreenshot liveScreenshot;
     private volatile int currentStepIndex = -1; // -1 = login/initial navigation, not yet in a recipe step
 
     private FlowRunnerMain(FlowConfig config, FlowResult result, Path outDir) {
         this.config = config;
         this.result = result;
         this.outDir = outDir;
+        this.liveScreenshot = new LiveScreenshot(outDir);
     }
 
     private void run(Browser browser) {
@@ -110,6 +112,7 @@ public final class FlowRunnerMain {
         } catch (Exception ex) {
             result.errors.add("Could not load " + config.baseUrl + ": " + brief(ex.getMessage()));
         }
+        liveScreenshot.capture(page); // observational only - see LiveScreenshot's class-level notes
 
         Instant deadline = Instant.now().plusSeconds(Math.max(30, config.timeoutSeconds));
         int executed = 0;
@@ -134,6 +137,7 @@ public final class FlowRunnerMain {
                     default -> throw new IllegalStateException("Unknown step action \"" + step.action + "\"");
                 }
                 executed++;
+                liveScreenshot.capture(page); // observational only - see LiveScreenshot's class-level notes
                 writeProgress(i + 1, config.steps.size(), desc);
             } catch (Exception ex) {
                 // Never log the step's "value" (e.g. a test-card number) - only its action/selector/pattern.
