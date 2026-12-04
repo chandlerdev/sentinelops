@@ -37,6 +37,12 @@ public final class ReconRunnerMain {
             Set.of("token", "password", "secret", "jwt", "session", "apikey", "api_key");
 
     public static void main(String[] args) {
+        // Dispatch: the SAME jar/image also runs the guided business-flow runner, picked by a leading
+        // "flow" argument so the Docker image/entrypoint never has to change for that feature.
+        if (args.length > 0 && "flow".equals(args[0])) {
+            FlowRunnerMain.main(java.util.Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
         if (args.length < 2) {
             System.err.println("Usage: ReconRunnerMain <config.json> <outputDir>");
             System.exit(2);
@@ -117,42 +123,10 @@ public final class ReconRunnerMain {
      * request in this context. Never submits any form found later during the crawl.
      */
     private void attemptLogin(BrowserContext context, IdentityConfig identity) {
-        try {
-            ObjectNode body = JSON.createObjectNode();
-            body.put(identity.usernameField, identity.username);
-            body.put(identity.passwordField, identity.password);
-            APIResponse resp = context.request().post(identity.loginUrl,
-                    RequestOptions.create().setData(body.toString()).setHeader("Content-Type", "application/json")
-                            .setTimeout(15000));
-            if (!resp.ok()) {
-                result.errors.add("Login failed (continuing unauthenticated): HTTP " + resp.status());
-                return;
-            }
-            if ("HEADER_BEARER".equalsIgnoreCase(identity.sessionType) && identity.tokenPath != null
-                    && !identity.tokenPath.isBlank()) {
-                JsonNode respJson = JSON.readTree(resp.text());
-                String token = extractField(respJson, identity.tokenPath);
-                if (token == null || token.isBlank()) {
-                    result.errors.add("Login succeeded but no token found at \"" + identity.tokenPath + "\" "
-                            + "(continuing unauthenticated).");
-                    return;
-                }
-                context.setExtraHTTPHeaders(Map.of("Authorization", "Bearer " + token));
-            }
-            // COOKIE sessions need nothing further: context.request() already shares this context's cookie jar.
-        } catch (Exception ex) {
-            result.errors.add("Login step failed (continuing unauthenticated): " + brief(ex.getMessage()));
+        LoginSupport.LoginOutcome outcome = LoginSupport.attemptLogin(context, identity);
+        if (!outcome.success) {
+            result.errors.add((outcome.error != null ? outcome.error : "Login failed") + " (continuing unauthenticated).");
         }
-    }
-
-    /** Dot-path lookup into a JSON tree, e.g. "data.token" — returns the value as text, or null. */
-    private static String extractField(JsonNode root, String dotPath) {
-        JsonNode cur = root;
-        for (String part : dotPath.split("\\.")) {
-            if (cur == null || !cur.has(part)) return null;
-            cur = cur.get(part);
-        }
-        return cur == null || cur.isNull() ? null : cur.asText(null);
     }
 
     /** Observed only — no attack payload, and the only form ever submitted is the login form above. */
@@ -468,10 +442,6 @@ public final class ReconRunnerMain {
             }
             return c;
         }
-    }
-
-    static final class IdentityConfig {
-        String loginUrl, usernameField, passwordField, username, password, tokenPath, sessionType;
     }
 
     static final class ReconResult {

@@ -4,6 +4,7 @@ import com.sentinelops.entity.DiscoveredEndpoint;
 import com.sentinelops.entity.IdorStatus;
 import com.sentinelops.exception.NotFoundException;
 import com.sentinelops.repository.DiscoveredEndpointRepository;
+import com.sentinelops.util.UrlTemplates;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -100,7 +101,7 @@ public class EndpointInventoryService {
         if (idA == null) {
             throw new IllegalArgumentException("Could not determine the resource id this endpoint was observed with.");
         }
-        String template = buildUrlTemplate(e.getUrl(), idA);
+        String template = UrlTemplates.buildIdTemplate(e.getUrl(), idA);
         if (template == null) {
             throw new IllegalArgumentException("Could not safely build a URL template with exactly one \"{id}\" "
                     + "placeholder from " + e.getUrl() + "; create the IDOR probe manually instead.");
@@ -123,17 +124,4 @@ public class EndpointInventoryService {
         return eq < 0 ? null : e.getPathParams().substring(eq + 1).trim();
     }
 
-    /** Replaces exactly one occurrence of the id segment (as its own path segment) with "{id}". */
-    private static String buildUrlTemplate(String url, String idSegment) {
-        String withSlash = "/" + idSegment;
-        if (countOccurrences(url, withSlash) != 1) return null;
-        String template = url.replace(withSlash, "/{id}");
-        return countOccurrences(template, "{id}") == 1 ? template : null;
-    }
-
-    private static int countOccurrences(String haystack, String needle) {
-        int count = 0, idx = 0;
-        while ((idx = haystack.indexOf(needle, idx)) != -1) { count++; idx += needle.length(); }
-        return count;
-    }
 }

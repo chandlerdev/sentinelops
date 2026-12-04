@@ -201,6 +201,23 @@ export const api = {
   suggestIdorProbe: (id: string, tid: string, endpointId: string, p: { identityBId: string; resourceIdB: string }) =>
     post(`/engagements/${id}/targets/${tid}/discovered-endpoints/${endpointId}/suggest-idor-probe`, p),
 
+  // Guided Business Flow: a tester-authored, ordered sequence of UI steps (add to cart, checkout, fill
+  // address/test-card fields, place order) replayed by a Playwright runner, so the manual cross-user
+  // order-id IDOR workflow and a login-to-confirmation leak scan can be automated.
+  businessFlowRecipes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/business-flows`),
+  createBusinessFlowRecipe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/business-flows`, p),
+  updateBusinessFlowRecipe: (id: string, tid: string, recipeId: string, p: any) =>
+    put(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}`, p),
+  deleteBusinessFlowRecipe: (id: string, tid: string, recipeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}`),
+  startBusinessFlowRun: (id: string, tid: string, recipeId: string, identityId: string) =>
+    post(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}/runs`, { identityId }),
+  businessFlowRuns: (id: string, tid: string, recipeId: string) =>
+    request<any[]>(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}/runs`),
+  getBusinessFlowRun: (runId: string) => request<any>(`/business-flow-runs/${runId}`),
+  crossCheckBusinessFlowIdor: (id: string, tid: string, recipeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/business-flows/${recipeId}/cross-check-idor`),
+
   // Phase 3: FILE-06 (extension / type bypass on file upload).
   uploadProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/upload-probes`),
   createUploadProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/upload-probes`, p),

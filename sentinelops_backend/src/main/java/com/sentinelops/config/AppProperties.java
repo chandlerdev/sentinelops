@@ -124,6 +124,12 @@ public class AppProperties {
         /** Hard cap on pages visited in one crawl, enforced inside the container itself. */
         private int reconMaxPages = 25;
         private int reconTimeoutMinutes = 15;
+        /**
+         * Guided Business Flow runner (same image as recon, dispatched by a leading "flow" argument - see
+         * ReconRunnerMain.main). A real checkout flow (add to cart, fill address/card, place order) needs
+         * more headroom than a read-only crawl's page budget, so it gets its own timeout.
+         */
+        private int flowTimeoutMinutes = 10;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }
@@ -165,6 +171,8 @@ public class AppProperties {
         public void setReconMaxPages(int v) { this.reconMaxPages = Math.max(1, v); }
         public int getReconTimeoutMinutes() { return reconTimeoutMinutes; }
         public void setReconTimeoutMinutes(int v) { this.reconTimeoutMinutes = Math.max(1, v); }
+        public int getFlowTimeoutMinutes() { return flowTimeoutMinutes; }
+        public void setFlowTimeoutMinutes(int v) { this.flowTimeoutMinutes = Math.max(1, v); }
     }
 
     public static class Verification {

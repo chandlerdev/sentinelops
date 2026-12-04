@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -535,6 +535,151 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     }).catch((e: any) => say("panel", { err: e.message }));
   }
 
+  // ---- Guided Business Flow: tester-authored checkout recipe replayed by a Playwright runner, so the
+  // manual "log in, click through checkout, note the order id, repeat for a second account, cross-check
+  // IDOR" workflow is automated instead of clicked through by hand every time. ----
+  const [flowRecipes, setFlowRecipes] = useState<any[]>([]);
+  const blankFlowStep = { action: "click", selector: "", value: "", pattern: "" };
+  const blankFlowRecipe = { label: "", orderIdPath: "id" };
+  const [flowRecipeForm, setFlowRecipeForm] = useState(blankFlowRecipe);
+  const [flowStepsForm, setFlowStepsForm] = useState<any[]>([{ ...blankFlowStep }]);
+  const [flowEditingId, setFlowEditingId] = useState<string | null>(null);
+  const vFlow = useValidation();
+  const [flowSelectedRecipe, setFlowSelectedRecipe] = useState<any>(null);
+  const [flowRuns, setFlowRuns] = useState<any[]>([]);
+  const [flowIdentityId, setFlowIdentityId] = useState("");
+  const [flowRunBusy, setFlowRunBusy] = useState(false);
+  const [flowCrossCheckResult, setFlowCrossCheckResult] = useState<any>(null);
+  const [flowCrossCheckBusy, setFlowCrossCheckBusy] = useState(false);
+
+  async function openFlow(t: any) {
+    setPanel({ targetId: t.id, kind: "flow" });
+    setFlowRecipeForm(blankFlowRecipe);
+    setFlowStepsForm([{ ...blankFlowStep }]);
+    setFlowEditingId(null);
+    setFlowSelectedRecipe(null);
+    setFlowRuns([]);
+    setFlowIdentityId("");
+    setFlowCrossCheckResult(null);
+    try {
+      const [recipesList, idsList] = await Promise.all([api.businessFlowRecipes(id, t.id), api.testIdentities(id, t.id)]);
+      setFlowRecipes(recipesList);
+      setIdentities(idsList);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  function addFlowStepRow() { setFlowStepsForm([...flowStepsForm, { ...blankFlowStep }]); }
+  function removeFlowStepRow(i: number) { setFlowStepsForm(flowStepsForm.filter((_, idx) => idx !== i)); }
+  function updateFlowStepRow(i: number, patch: any) {
+    setFlowStepsForm(flowStepsForm.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+  }
+  // Only the action and the field this action actually uses are ever sent - e.g. a "click" step never
+  // carries a leftover "value" from when its row was briefly set to "fill".
+  function flowStepsToJson() {
+    return JSON.stringify(flowStepsForm.map((s) => {
+      const out: any = { action: s.action };
+      if (s.action === "click" || s.action === "fill") out.selector = s.selector;
+      if (s.action === "fill") out.value = s.value;
+      if (s.action === "waitForURL") out.pattern = s.pattern;
+      return out;
+    }));
+  }
+  async function saveFlowRecipe(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vFlow.check({ label: { label: "Label", value: flowRecipeForm.label } })) return;
+    const payload = { label: flowRecipeForm.label, stepsJson: flowStepsToJson(), orderIdPath: flowRecipeForm.orderIdPath || "id" };
+    const r = flowEditingId
+      ? await run("panel", () => api.updateBusinessFlowRecipe(id, t.id, flowEditingId, payload), "Recipe updated.")
+      : await run("panel", () => api.createBusinessFlowRecipe(id, t.id, payload), "Recipe saved.");
+    if (r) {
+      setFlowRecipeForm(blankFlowRecipe);
+      setFlowStepsForm([{ ...blankFlowStep }]);
+      setFlowEditingId(null);
+      setFlowRecipes(await api.businessFlowRecipes(id, t.id));
+    }
+  }
+  function editFlowRecipe(recipe: any) {
+    setNotes({});
+    setFlowEditingId(recipe.id);
+    setFlowRecipeForm({ label: recipe.label, orderIdPath: recipe.orderIdPath });
+    try {
+      const steps = JSON.parse(recipe.stepsJson);
+      setFlowStepsForm(steps.map((s: any) => ({ action: s.action, selector: s.selector || "", value: s.value || "", pattern: s.pattern || "" })));
+    } catch {
+      setFlowStepsForm([{ ...blankFlowStep }]);
+    }
+    scrollToPanel();
+  }
+  function cancelEditFlowRecipe() {
+    setFlowEditingId(null);
+    setFlowRecipeForm(blankFlowRecipe);
+    setFlowStepsForm([{ ...blankFlowStep }]);
+  }
+  async function removeFlowRecipe(t: any, recipeId: string) {
+    if (!confirm("Delete this recipe and all of its runs? This cannot be undone.")) return;
+    await run("panel", () => api.deleteBusinessFlowRecipe(id, t.id, recipeId), "Recipe deleted.");
+    setFlowRecipes(await api.businessFlowRecipes(id, t.id));
+    if (flowSelectedRecipe?.id === recipeId) { setFlowSelectedRecipe(null); setFlowRuns([]); }
+  }
+  async function openFlowRuns(t: any, recipe: any) {
+    setNotes({});
+    setFlowSelectedRecipe(recipe);
+    setFlowCrossCheckResult(null);
+    setFlowIdentityId("");
+    try {
+      setFlowRuns(await api.businessFlowRuns(id, t.id, recipe.id));
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function startFlowRun(t: any) {
+    if (!flowSelectedRecipe || !flowIdentityId) return;
+    setNotes({});
+    setFlowRunBusy(true);
+    try {
+      await api.startBusinessFlowRun(id, t.id, flowSelectedRecipe.id, flowIdentityId);
+      setFlowRuns(await api.businessFlowRuns(id, t.id, flowSelectedRecipe.id));
+    } catch (e: any) {
+      say("panel", { err: e.message });
+    } finally {
+      setFlowRunBusy(false);
+    }
+  }
+  async function refreshFlowRuns(t: any) {
+    if (!flowSelectedRecipe) return;
+    try { setFlowRuns(await api.businessFlowRuns(id, t.id, flowSelectedRecipe.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  // While any run of the currently-open recipe is queued or running, poll each one's own status every
+  // ~2s so "Step 3/7: clicking Checkout…" updates live, same polling pattern the scan runs list uses.
+  const flowRunsBusy = flowRuns.some((r) => r.status === "QUEUED" || r.status === "RUNNING");
+  useEffect(() => {
+    if (!flowRunsBusy) return;
+    const t = setInterval(() => {
+      const pending = flowRuns.filter((r) => r.status === "QUEUED" || r.status === "RUNNING");
+      Promise.all(pending.map((r) => api.getBusinessFlowRun(r.id).catch(() => r))).then((updated) => {
+        setFlowRuns((prev) => prev.map((r) => updated.find((u: any) => u.id === r.id) || r));
+      });
+    }, 2000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flowRunsBusy, flowSelectedRecipe?.id]);
+  function flowCanCrossCheck() {
+    const succeeded = flowRuns.filter((r) => r.status === "SUCCEEDED" && r.extractedOrderId);
+    return new Set(succeeded.map((r) => r.identityId)).size >= 2;
+  }
+  async function crossCheckFlow(t: any) {
+    if (!flowSelectedRecipe) return;
+    setNotes({});
+    setFlowCrossCheckBusy(true);
+    try {
+      const r = await api.crossCheckBusinessFlowIdor(id, t.id, flowSelectedRecipe.id);
+      setFlowCrossCheckResult(r);
+      if (r.runResult?.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setFlowCrossCheckResult({ error: e.message });
+    } finally {
+      setFlowCrossCheckBusy(false);
+    }
+  }
+
   // ---- Upload probes (Phase 3 of the logic-testing engine; see PENTEST_COVERAGE_PLAN.md) ----
   const [uploadProbesList, setUploadProbesList] = useState<any[]>([]);
   const blankUpload = { label: "", uploadUrl: "", fieldName: "file", retrievalUrlTemplate: "", identityId: "" };
@@ -864,6 +1009,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openFlow(t); }}>Guided flow</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
@@ -1390,6 +1536,156 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     )}
                     <div style={mr}>
                       <Btn type="submit" small disabled={!idorForm.label.trim() || !idorForm.urlTemplate.trim() || !idorForm.identityAId || !idorForm.resourceIdA.trim() || !idorForm.identityBId || !idorForm.resourceIdB.trim() || ((idorForm.method === "PUT" || idorForm.method === "POST") && !idorForm.bodyTemplate.trim())}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "flow" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Guided Business Flow.</b> A tester-authored, ordered list of UI steps (click / fill / wait for
+                    URL) replayed by a headless browser for one test identity at a time — login → add to cart →
+                    checkout → fill address/test-card fields → place order. This is the ONE place allowed to click
+                    buttons or submit a non-login form; it does ONLY the steps listed below, nothing auto-discovered.
+                    Every response captured from login through the last step is scanned for a raw card number/CVV, and
+                    — once two identities have each run the same recipe — for one identity&apos;s data leaking into the
+                    other&apos;s session. Needs a signed authorization that allows ACTIVE and authenticated testing,
+                    with active scanning switched on, and is capped at 5 runs per recipe per 24 hours.
+                  </p>
+
+                  {flowRecipes.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No recipes yet.</p>}
+                  {flowRecipes.map((r) => (
+                    <div key={r.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{r.label}</b> <span style={{ color: colors.muted }}>— {r.stepCount} step(s) · order id path &quot;{r.orderIdPath}&quot;</span>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" onClick={() => openFlowRuns(t, r)}>Runs</Btn>
+                        <Btn small kind="ghost" onClick={() => editFlowRecipe(r)}>Edit</Btn>
+                        <Btn small kind="danger" onClick={() => removeFlowRecipe(t, r.id)}>Delete</Btn>
+                      </div>
+                    </div>
+                  ))}
+
+                  {flowSelectedRecipe && (
+                    <div className="sep">
+                      <div className="row">
+                        <strong>Runs — {flowSelectedRecipe.label}</strong>
+                        <Btn small kind="ghost" onClick={() => refreshFlowRuns(t)}>Refresh</Btn>
+                      </div>
+                      <div className="row" style={{ marginTop: 6 }}>
+                        <select style={{ width: 220 }} value={flowIdentityId} onChange={(e) => setFlowIdentityId(e.target.value)}>
+                          <option value="">Select identity…</option>
+                          {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                        </select>
+                        <Btn small disabled={flowRunBusy || !flowIdentityId} onClick={() => startFlowRun(t)}>
+                          {flowRunBusy ? "Starting…" : "Run"}
+                        </Btn>
+                        {flowCanCrossCheck() && (
+                          <Btn small disabled={flowCrossCheckBusy} onClick={() => crossCheckFlow(t)}>
+                            {flowCrossCheckBusy ? "Cross-checking…" : "Cross-check IDOR"}
+                          </Btn>
+                        )}
+                      </div>
+                      {identities.length < 2 && (
+                        <p style={{ color: colors.warn, margin: "6px 0 0" }}>
+                          Add at least two test identities (see &quot;Test identities&quot; above) to run this flow for both and cross-check IDOR.
+                        </p>
+                      )}
+                      {flowRuns.length === 0 && <p style={{ color: colors.muted, margin: "6px 0" }}>No runs yet.</p>}
+                      {flowRuns.length > 0 && (
+                        <table style={{ marginTop: 6, width: "100%", fontSize: 12 }}>
+                          <thead><tr><th style={{ textAlign: "left" }}>Identity</th><th style={{ textAlign: "left" }}>Status</th>
+                            <th style={{ textAlign: "left" }}>Progress</th><th style={{ textAlign: "left" }}>Order id</th></tr></thead>
+                          <tbody>
+                            {flowRuns.map((r) => (
+                              <tr key={r.id}>
+                                <td>{identities.find((i) => i.id === r.identityId)?.label || r.identityId}</td>
+                                <td><Badge text={r.status} /></td>
+                                <td>
+                                  {r.status === "RUNNING" || r.status === "QUEUED"
+                                    ? `Step ${r.currentStepIndex}/${r.totalSteps}${r.currentStepDescription ? ": " + r.currentStepDescription : ""}`
+                                    : r.status === "FAILED" ? (r.errorSummary || "Failed") : `${r.totalSteps} step(s)`}
+                                </td>
+                                <td>{r.extractedOrderId || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                      {flowCrossCheckResult && (
+                        <div style={{ marginTop: 10, fontSize: 12 }}>
+                          {flowCrossCheckResult.error ? (
+                            <div style={{ color: colors.bad }}>{flowCrossCheckResult.error}</div>
+                          ) : (
+                            <>
+                              {flowCrossCheckResult.runResult?.vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {flowCrossCheckResult.runResult.vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {flowCrossCheckResult.runResult?.checks?.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <form onSubmit={(e) => saveFlowRecipe(e, t)} noValidate className="sep">
+                    <strong>{flowEditingId ? "Edit recipe" : "Add a recipe"}</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vFlow.errors.label} hint="e.g. Place order">
+                        <input value={flowRecipeForm.label} onChange={(e) => { setFlowRecipeForm({ ...flowRecipeForm, label: e.target.value }); vFlow.clear("label"); }} />
+                      </Field>
+                      <Field label="Order id path" hint='Dot-path into the final response JSON, e.g. "id" or "data.order.id"'>
+                        <input value={flowRecipeForm.orderIdPath} onChange={(e) => setFlowRecipeForm({ ...flowRecipeForm, orderIdPath: e.target.value })} />
+                      </Field>
+                    </Grid>
+                    <div style={{ marginTop: 10 }}>
+                      <b>Steps (replayed in this order)</b>
+                      {flowStepsForm.map((s, i) => (
+                        <div key={i} className="row" style={{ marginTop: 6, alignItems: "flex-start" }}>
+                          <span style={{ color: colors.muted, minWidth: 18 }}>{i + 1}.</span>
+                          <select value={s.action} onChange={(e) => updateFlowStepRow(i, { action: e.target.value })}>
+                            <option value="click">click</option>
+                            <option value="fill">fill</option>
+                            <option value="waitForURL">waitForURL</option>
+                          </select>
+                          {(s.action === "click" || s.action === "fill") && (
+                            <input placeholder="selector, e.g. text=Add to Cart" style={{ width: 220 }}
+                                   value={s.selector} onChange={(e) => updateFlowStepRow(i, { selector: e.target.value })} />
+                          )}
+                          {s.action === "fill" && (
+                            <input placeholder="value" style={{ width: 160 }}
+                                   value={s.value} onChange={(e) => updateFlowStepRow(i, { value: e.target.value })} />
+                          )}
+                          {s.action === "waitForURL" && (
+                            <input placeholder="pattern, e.g. **/order-confirmation**" style={{ width: 240 }}
+                                   value={s.pattern} onChange={(e) => updateFlowStepRow(i, { pattern: e.target.value })} />
+                          )}
+                          <Btn small kind="ghost" onClick={() => removeFlowStepRow(i)} disabled={flowStepsForm.length <= 1}>Remove</Btn>
+                        </div>
+                      ))}
+                      <div style={{ marginTop: 6 }}>
+                        <Btn small kind="ghost" onClick={addFlowStepRow}>Add step</Btn>
+                      </div>
+                    </div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!flowRecipeForm.label.trim()
+                        || flowStepsForm.some((s) => (s.action === "click" || s.action === "fill") && !s.selector?.trim())
+                        || flowStepsForm.some((s) => s.action === "waitForURL" && !s.pattern?.trim())}>
+                        {flowEditingId ? "Save changes" : "Save recipe"}
+                      </Btn>
+                      {flowEditingId && <Btn small kind="ghost" onClick={cancelEditFlowRecipe}>Cancel edit</Btn>}
                     </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
