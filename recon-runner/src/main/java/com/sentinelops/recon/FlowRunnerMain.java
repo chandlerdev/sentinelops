@@ -167,26 +167,45 @@ public final class FlowRunnerMain {
         return "Step " + (index + 1) + ": " + what;
     }
 
+    /** Common field names/shapes order-placement APIs use across different sites, tried in order after the
+     *  tester's own configured path - so a recipe works without the tester having to know the exact JSON
+     *  shape up front, and keeps working if the response shape is slightly different than expected. */
+    private static final List<String> FALLBACK_ORDER_ID_PATHS = List.of(
+            "id", "orderId", "order_id", "data.id", "data.orderId", "data.order_id",
+            "data.order.id", "data.order.orderId", "order.id", "order.orderId",
+            "result.id", "result.orderId", "payload.id", "response.id",
+            "data[0].id", "orders[0].id", "data.orders[0].id");
+
     /** Dot-path lookup from the LAST captured response backwards, so the final (checkout/confirmation)
-     *  response wins over anything earlier that happens to share a field name. */
+     *  response wins over anything earlier that happens to share a field name. Tries the tester's own
+     *  configured path first, then a list of common shapes, since the exact JSON field name/nesting is
+     *  not the same on every site. */
     private void extractOrderId() {
-        String path = config.orderIdPath == null || config.orderIdPath.isBlank() ? "id" : config.orderIdPath;
+        String configured = config.orderIdPath == null || config.orderIdPath.isBlank() ? null : config.orderIdPath;
+        List<String> candidates = new ArrayList<>();
+        if (configured != null) candidates.add(configured);
+        for (String p : FALLBACK_ORDER_ID_PATHS) if (!candidates.contains(p)) candidates.add(p);
+
         for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
             CapturedExchange ex = result.capturedExchanges.get(i);
             if (ex.body == null || ex.body.isBlank()) continue;
+            JsonNode node;
             try {
-                JsonNode node = JSON.readTree(ex.body);
+                node = JSON.readTree(ex.body);
+            } catch (Exception ignored) {
+                continue; // not JSON - try the next captured response
+            }
+            for (String path : candidates) {
                 String val = LoginSupport.extractField(node, path);
                 if (val != null && !val.isBlank()) {
                     result.extractedOrderId = val;
                     result.orderDetailUrl = ex.url;
                     return;
                 }
-            } catch (Exception ignored) {
-                // not JSON (or the path doesn't apply) - try the next one
             }
         }
-        result.errors.add("Could not find an order id at \"" + path + "\" in any captured response.");
+        result.errors.add("Could not find an order id at \"" + (configured == null ? "id" : configured)
+                + "\" or any common pattern in captured responses.");
     }
 
     /** Captures xhr/fetch/JSON traffic the same way the recon crawl's own hook does, except it keeps a

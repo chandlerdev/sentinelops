@@ -69,13 +69,34 @@ public final class LoginSupport {
         }
     }
 
-    /** Dot-path lookup into a JSON tree, e.g. "data.token" — returns the value as text, or null. */
+    /** Dot-path lookup into a JSON tree, e.g. "data.token" or "data.orders[0].id" — returns the value as
+     *  text, or null. Each segment may carry one or more trailing "[n]" array indices. */
     public static String extractField(JsonNode root, String dotPath) {
         if (root == null || dotPath == null || dotPath.isBlank()) return null;
         JsonNode cur = root;
-        for (String part : dotPath.split("\\.")) {
-            if (cur == null || !cur.has(part)) return null;
-            cur = cur.get(part);
+        for (String rawPart : dotPath.split("\\.")) {
+            String part = rawPart;
+            int bracket = part.indexOf('[');
+            String field = bracket < 0 ? part : part.substring(0, bracket);
+            if (!field.isEmpty()) {
+                if (cur == null || !cur.has(field)) return null;
+                cur = cur.get(field);
+            }
+            String rest = bracket < 0 ? "" : part.substring(bracket);
+            while (!rest.isEmpty()) {
+                if (rest.charAt(0) != '[') return null;
+                int close = rest.indexOf(']');
+                if (close < 0) return null;
+                int idx;
+                try {
+                    idx = Integer.parseInt(rest.substring(1, close));
+                } catch (NumberFormatException nfe) {
+                    return null;
+                }
+                if (cur == null || !cur.isArray() || idx < 0 || idx >= cur.size()) return null;
+                cur = cur.get(idx);
+                rest = rest.substring(close + 1);
+            }
         }
         return cur == null || cur.isNull() ? null : cur.asText(null);
     }
