@@ -185,9 +185,17 @@ public final class FlowRunnerMain {
      *  that happens to also have an "id" field. */
     private void extractOrderId() {
         String configured = config.orderIdPath == null || config.orderIdPath.isBlank() ? null : config.orderIdPath;
+        // A configured path that is itself one of the ambiguous bare shapes (most recipes just leave the
+        // field's default "id") is exactly as ambiguous as the built-in fallback - it must NOT skip the
+        // URL gate just because the tester typed it in, or it defeats the gate for almost every recipe.
+        boolean configuredIsBare = configured != null && BARE_ID_PATHS.contains(configured);
         List<String> specific = new ArrayList<>();
-        if (configured != null) specific.add(configured);
+        if (configured != null && !configuredIsBare) specific.add(configured);
         for (String p : ORDER_ID_PATHS) if (!specific.contains(p)) specific.add(p);
+
+        List<String> bare = new ArrayList<>();
+        if (configuredIsBare) bare.add(configured);
+        for (String p : BARE_ID_PATHS) if (!bare.contains(p)) bare.add(p);
 
         for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
             CapturedExchange ex = result.capturedExchanges.get(i);
@@ -208,7 +216,7 @@ public final class FlowRunnerMain {
             }
             boolean urlLooksLikeOrder = ex.url != null && ex.url.toLowerCase(Locale.ROOT).contains("order");
             if (urlLooksLikeOrder) {
-                for (String path : BARE_ID_PATHS) {
+                for (String path : bare) {
                     String val = LoginSupport.extractField(node, path);
                     if (val != null && !val.isBlank()) {
                         result.extractedOrderId = val;
