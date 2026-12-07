@@ -167,24 +167,27 @@ public final class FlowRunnerMain {
         return "Step " + (index + 1) + ": " + what;
     }
 
-    /** Common field names/shapes order-placement APIs use across different sites, tried in order after the
-     *  tester's own configured path - so a recipe works without the tester having to know the exact JSON
-     *  shape up front, and keeps working if the response shape is slightly different than expected. */
-    private static final List<String> FALLBACK_ORDER_ID_PATHS = List.of(
-            "id", "orderId", "order_id", "data.id", "data.orderId", "data.order_id",
+    /** A bare "id" is ambiguous (cart item, payment method, line item...), so it only counts as a match on
+     *  a response whose own URL looks order-related; the more specific shapes (orderId, data.order.id, ...)
+     *  already say what they mean by their field name alone and count anywhere. */
+    private static final List<String> ORDER_ID_PATHS = List.of(
+            "orderId", "order_id", "data.orderId", "data.order_id",
             "data.order.id", "data.order.orderId", "order.id", "order.orderId",
-            "result.id", "result.orderId", "payload.id", "response.id",
+            "result.orderId", "payload.orderId",
             "data[0].id", "orders[0].id", "data.orders[0].id");
+    private static final List<String> BARE_ID_PATHS = List.of("id", "data.id", "result.id", "payload.id", "response.id");
 
     /** Dot-path lookup from the LAST captured response backwards, so the final (checkout/confirmation)
      *  response wins over anything earlier that happens to share a field name. Tries the tester's own
      *  configured path first, then a list of common shapes, since the exact JSON field name/nesting is
-     *  not the same on every site. */
+     *  not the same on every site. A bare "id" is only trusted on a response whose URL itself looks
+     *  order-related, to avoid picking up an unrelated object (a cart line item, a payment method, ...)
+     *  that happens to also have an "id" field. */
     private void extractOrderId() {
         String configured = config.orderIdPath == null || config.orderIdPath.isBlank() ? null : config.orderIdPath;
-        List<String> candidates = new ArrayList<>();
-        if (configured != null) candidates.add(configured);
-        for (String p : FALLBACK_ORDER_ID_PATHS) if (!candidates.contains(p)) candidates.add(p);
+        List<String> specific = new ArrayList<>();
+        if (configured != null) specific.add(configured);
+        for (String p : ORDER_ID_PATHS) if (!specific.contains(p)) specific.add(p);
 
         for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
             CapturedExchange ex = result.capturedExchanges.get(i);
@@ -195,7 +198,7 @@ public final class FlowRunnerMain {
             } catch (Exception ignored) {
                 continue; // not JSON - try the next captured response
             }
-            for (String path : candidates) {
+            for (String path : specific) {
                 String val = LoginSupport.extractField(node, path);
                 if (val != null && !val.isBlank()) {
                     result.extractedOrderId = val;
@@ -203,9 +206,20 @@ public final class FlowRunnerMain {
                     return;
                 }
             }
+            boolean urlLooksLikeOrder = ex.url != null && ex.url.toLowerCase(Locale.ROOT).contains("order");
+            if (urlLooksLikeOrder) {
+                for (String path : BARE_ID_PATHS) {
+                    String val = LoginSupport.extractField(node, path);
+                    if (val != null && !val.isBlank()) {
+                        result.extractedOrderId = val;
+                        result.orderDetailUrl = ex.url;
+                        return;
+                    }
+                }
+            }
         }
-        result.errors.add("Could not find an order id at \"" + (configured == null ? "id" : configured)
-                + "\" or any common pattern in captured responses.");
+        result.errors.add("Could not find an order id at \"" + (configured == null ? "orderId" : configured)
+                + "\" or any common pattern in an order-related response.");
     }
 
     /** Captures xhr/fetch/JSON traffic the same way the recon crawl's own hook does, except it keeps a
