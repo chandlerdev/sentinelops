@@ -36,6 +36,19 @@ public final class ReconRunnerMain {
     private static final Set<String> SENSITIVE_STORAGE_KEY_WORDS =
             Set.of("token", "password", "secret", "jwt", "session", "apikey", "api_key");
 
+    /** Field NAMES (never values) that suggest a JSON API response is handing an ordinary, authenticated
+     *  caller more than it should - internal cost/business data, another user's PII, or credentials - the
+     *  kind of thing a product/listing endpoint has no business returning to a regular customer. Checked
+     *  as a case-insensitive substring of the field name, same approach as {@link #SENSITIVE_STORAGE_KEY_WORDS}. */
+    private static final Set<String> SENSITIVE_FIELD_WORDS = Set.of(
+            "cost_price", "costprice", "wholesale", "margin", "supplier", "internal_note", "internalnote",
+            "private_note", "admin_note", "is_admin", "isadmin", "password", "password_hash", "passwordhash",
+            "secret", "api_key", "apikey", "ssn", "social_security", "ein", "tax_id", "taxid",
+            "bank_account", "routing_number", "card_number", "cardnumber", "cvv", "cvc",
+            "date_of_birth", "dob", "salary", "employee_id", "warehouse", "stock_location", "internal_id");
+    private static final int SENSITIVE_SCAN_MAX_DEPTH = 3;
+    private static final int SENSITIVE_SCAN_MAX_NODES = 500;
+
     public static void main(String[] args) {
         // Dispatch: the SAME jar/image also runs the guided business-flow runner, picked by a leading
         // "flow" argument so the Docker image/entrypoint never has to change for that feature.
@@ -297,6 +310,7 @@ public final class ReconRunnerMain {
                     if (jsonLike) {
                         String body = safe(() -> response.text());
                         e.responseSchema = topLevelKeysOf(body);
+                        scanSensitiveFields(method, url, body);
                     }
                 }
                 result.endpoints.add(e);
@@ -312,6 +326,53 @@ public final class ReconRunnerMain {
             return u.getQuery();
         } catch (Exception ex) {
             return null;
+        }
+    }
+
+    /** Walks a JSON response body (bounded depth/breadth) for field NAMES that suggest the endpoint is
+     *  handing back more than an ordinary customer should see - never reads or stores the field's VALUE,
+     *  only its name, the same way {@link #inspectStorage} only ever looks at storage key names. One
+     *  finding per distinct (url, fieldName) pair per crawl; a human should confirm it's really sensitive
+     *  before treating it as a leak, same caveat as every other recon finding type. */
+    private void scanSensitiveFields(String method, String url, String body) {
+        if (body == null || body.isBlank()) return;
+        JsonNode node;
+        try {
+            node = JSON.readTree(body);
+        } catch (Exception ex) {
+            return; // not JSON
+        }
+        Set<String> matched = new LinkedHashSet<>();
+        walkForSensitiveFieldNames(node, 0, new int[]{0}, matched);
+        for (String fieldName : matched) {
+            String dedupeKey = "field:" + method + " " + url + " " + fieldName;
+            if (!seenEndpoints.add(dedupeKey)) continue;
+            DataExposureFinding f = new DataExposureFinding();
+            f.method = method;
+            f.url = url;
+            f.fieldName = fieldName;
+            result.dataExposureFindings.add(f);
+        }
+    }
+
+    private static void walkForSensitiveFieldNames(JsonNode node, int depth, int[] nodesScanned, Set<String> matched) {
+        if (node == null || depth > SENSITIVE_SCAN_MAX_DEPTH || nodesScanned[0] >= SENSITIVE_SCAN_MAX_NODES) return;
+        nodesScanned[0]++;
+        if (node.isObject()) {
+            Iterator<String> names = node.fieldNames();
+            while (names.hasNext()) {
+                String name = names.next();
+                String lower = name.toLowerCase(Locale.ROOT).replace("-", "_");
+                for (String word : SENSITIVE_FIELD_WORDS) {
+                    if (lower.contains(word)) { matched.add(name); break; }
+                }
+                walkForSensitiveFieldNames(node.get(name), depth + 1, nodesScanned, matched);
+            }
+        } else if (node.isArray()) {
+            for (JsonNode child : node) {
+                walkForSensitiveFieldNames(child, depth + 1, nodesScanned, matched);
+                if (nodesScanned[0] >= SENSITIVE_SCAN_MAX_NODES) return;
+            }
         }
     }
 
@@ -398,6 +459,13 @@ public final class ReconRunnerMain {
             n.put("issue", f.issue);
             return n;
         }));
+        root.set("dataExposureFindings", toArray(result.dataExposureFindings, f -> {
+            ObjectNode n = JSON.createObjectNode();
+            n.put("method", f.method);
+            n.put("url", f.url);
+            n.put("fieldName", f.fieldName);
+            return n;
+        }));
         ArrayNode errors = root.putArray("errors");
         for (String e : result.errors) errors.add(e);
 
@@ -453,6 +521,7 @@ public final class ReconRunnerMain {
         List<EndpointRecord> endpoints = new ArrayList<>();
         List<JsFinding> jsFindings = new ArrayList<>();
         List<StorageFinding> storageFindings = new ArrayList<>();
+        List<DataExposureFinding> dataExposureFindings = new ArrayList<>();
         List<String> errors = new ArrayList<>();
     }
 
@@ -467,4 +536,6 @@ public final class ReconRunnerMain {
     static final class JsFinding { String file, findingType, snippetHash; }
 
     static final class StorageFinding { String storageType, key, issue; }
+
+    static final class DataExposureFinding { String method, url, fieldName; }
 }

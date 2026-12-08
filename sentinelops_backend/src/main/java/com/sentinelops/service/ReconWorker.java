@@ -333,6 +333,22 @@ public class ReconWorker {
                     "Avoid keeping tokens/credentials in " + storageType + "; use httpOnly, Secure cookies or "
                             + "short-lived in-memory storage instead.", null));
         }
+        for (JsonNode f : result.path("dataExposureFindings")) {
+            String method = f.path("method").asText("GET");
+            String url = f.path("url").asText("");
+            String fieldName = f.path("fieldName").asText("");
+            findings.add(new NormalizedFinding("recon-data-exposure", "Recon: possibly sensitive field \"" + fieldName
+                    + "\" exposed in a response", Severity.MEDIUM, method + " " + url,
+                    "The browser recon crawl's " + method + " " + url + " response includes a field named \""
+                            + fieldName + "\", whose name suggests internal/business or personal data an ordinary "
+                            + "authenticated caller should not see (e.g. a product listing exposing cost/margin, or "
+                            + "another user's PII). Only the field name is recorded; the value itself is never read "
+                            + "into this finding. Manually confirm the field's actual content and who can reach this "
+                            + "endpoint before treating this as a real exposure.",
+                    "Scope the response to only the fields the calling UI actually needs; move internal/business "
+                            + "fields to an admin-only endpoint or strip them server-side before the response is sent.",
+                    null));
+        }
         int added = 0;
         if (!findings.isEmpty()) {
             ScanRun run = new ScanRun(UUID.randomUUID().toString(), crawl.getEngagementId(), authorizationId,
