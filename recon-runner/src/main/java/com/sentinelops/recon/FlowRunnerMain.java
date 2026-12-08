@@ -177,14 +177,15 @@ public final class FlowRunnerMain {
             "data[0].id", "orders[0].id", "data.orders[0].id");
     private static final List<String> BARE_ID_PATHS = List.of("id", "data.id", "result.id", "payload.id", "response.id");
 
-    /** Dot-path lookup, in two passes. Pass 1 looks ONLY at the response to a POST whose URL looks
-     *  order-related (the order-creation call itself - standard REST convention is POST /orders or
-     *  POST /orders/checkout), trying every candidate path there without needing the URL gate, since the
-     *  call itself is already known to be the right one. This avoids a later GET poll/status/tracking call
-     *  on a similarly order-looking URL (which may have its own unrelated, small numeric "id", e.g. a
-     *  tracking stage) outscoring the real creation response just for being more recent. Pass 2 is the
-     *  original broad backward scan over every captured response, kept as a fallback for sites whose order
-     *  creation call isn't a plain POST to an "order" URL. */
+    /** Dot-path lookup, in two passes. Pass 1 looks at every response to a POST whose URL looks
+     *  order-related (standard REST convention is POST /orders or POST /orders/checkout - but a site can
+     *  also have OTHER order-related POSTs after the order already exists, e.g. a payment-confirmation
+     *  call, whose own small, unrelated numeric id would otherwise beat the real one just for being
+     *  captured later). Among every match found this way, the LARGEST numeric value wins: a real
+     *  database order id is essentially always a much bigger, more-incremented number than an
+     *  incidental small record id (a payment attempt count, a tracking stage, ...). Pass 2 is the
+     *  original broad backward scan over every captured response, kept as a fallback for sites whose
+     *  order creation call isn't a plain POST to an "order" URL. */
     private void extractOrderId() {
         String configured = config.orderIdPath == null || config.orderIdPath.isBlank() ? null : config.orderIdPath;
         // A configured path that is itself one of the ambiguous bare shapes (most recipes just leave the
@@ -202,16 +203,31 @@ public final class FlowRunnerMain {
         List<String> all = new ArrayList<>(specific);
         for (String p : bare) if (!all.contains(p)) all.add(p);
 
-        for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
-            CapturedExchange ex = result.capturedExchanges.get(i);
+        String bestVal = null;
+        String bestUrl = null;
+        long bestNumeric = Long.MIN_VALUE;
+        for (CapturedExchange ex : result.capturedExchanges) {
             if (!"POST".equalsIgnoreCase(ex.method)) continue;
             if (ex.url == null || !ex.url.toLowerCase(Locale.ROOT).contains("order")) continue;
             String val = findField(ex, all);
-            if (val != null) {
-                result.extractedOrderId = val;
-                result.orderDetailUrl = ex.url;
-                return;
+            if (val == null) continue;
+            long numeric;
+            try {
+                numeric = Long.parseLong(val);
+            } catch (NumberFormatException nfe) {
+                if (bestVal == null) { bestVal = val; bestUrl = ex.url; } // keep the first non-numeric id as a fallback
+                continue;
             }
+            if (numeric > bestNumeric) {
+                bestNumeric = numeric;
+                bestVal = val;
+                bestUrl = ex.url;
+            }
+        }
+        if (bestVal != null) {
+            result.extractedOrderId = bestVal;
+            result.orderDetailUrl = bestUrl;
+            return;
         }
 
         for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
