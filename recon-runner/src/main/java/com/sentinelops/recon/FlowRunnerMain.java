@@ -177,12 +177,14 @@ public final class FlowRunnerMain {
             "data[0].id", "orders[0].id", "data.orders[0].id");
     private static final List<String> BARE_ID_PATHS = List.of("id", "data.id", "result.id", "payload.id", "response.id");
 
-    /** Dot-path lookup from the LAST captured response backwards, so the final (checkout/confirmation)
-     *  response wins over anything earlier that happens to share a field name. Tries the tester's own
-     *  configured path first, then a list of common shapes, since the exact JSON field name/nesting is
-     *  not the same on every site. A bare "id" is only trusted on a response whose URL itself looks
-     *  order-related, to avoid picking up an unrelated object (a cart line item, a payment method, ...)
-     *  that happens to also have an "id" field. */
+    /** Dot-path lookup, in two passes. Pass 1 looks ONLY at the response to a POST whose URL looks
+     *  order-related (the order-creation call itself - standard REST convention is POST /orders or
+     *  POST /orders/checkout), trying every candidate path there without needing the URL gate, since the
+     *  call itself is already known to be the right one. This avoids a later GET poll/status/tracking call
+     *  on a similarly order-looking URL (which may have its own unrelated, small numeric "id", e.g. a
+     *  tracking stage) outscoring the real creation response just for being more recent. Pass 2 is the
+     *  original broad backward scan over every captured response, kept as a fallback for sites whose order
+     *  creation call isn't a plain POST to an "order" URL. */
     private void extractOrderId() {
         String configured = config.orderIdPath == null || config.orderIdPath.isBlank() ? null : config.orderIdPath;
         // A configured path that is itself one of the ambiguous bare shapes (most recipes just leave the
@@ -197,37 +199,56 @@ public final class FlowRunnerMain {
         if (configuredIsBare) bare.add(configured);
         for (String p : BARE_ID_PATHS) if (!bare.contains(p)) bare.add(p);
 
+        List<String> all = new ArrayList<>(specific);
+        for (String p : bare) if (!all.contains(p)) all.add(p);
+
         for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
             CapturedExchange ex = result.capturedExchanges.get(i);
-            if (ex.body == null || ex.body.isBlank()) continue;
-            JsonNode node;
-            try {
-                node = JSON.readTree(ex.body);
-            } catch (Exception ignored) {
-                continue; // not JSON - try the next captured response
+            if (!"POST".equalsIgnoreCase(ex.method)) continue;
+            if (ex.url == null || !ex.url.toLowerCase(Locale.ROOT).contains("order")) continue;
+            String val = findField(ex, all);
+            if (val != null) {
+                result.extractedOrderId = val;
+                result.orderDetailUrl = ex.url;
+                return;
             }
-            for (String path : specific) {
-                String val = LoginSupport.extractField(node, path);
-                if (val != null && !val.isBlank()) {
+        }
+
+        for (int i = result.capturedExchanges.size() - 1; i >= 0; i--) {
+            CapturedExchange ex = result.capturedExchanges.get(i);
+            String val = findField(ex, specific);
+            if (val != null) {
+                result.extractedOrderId = val;
+                result.orderDetailUrl = ex.url;
+                return;
+            }
+            boolean urlLooksLikeOrder = ex.url != null && ex.url.toLowerCase(Locale.ROOT).contains("order");
+            if (urlLooksLikeOrder) {
+                val = findField(ex, bare);
+                if (val != null) {
                     result.extractedOrderId = val;
                     result.orderDetailUrl = ex.url;
                     return;
                 }
             }
-            boolean urlLooksLikeOrder = ex.url != null && ex.url.toLowerCase(Locale.ROOT).contains("order");
-            if (urlLooksLikeOrder) {
-                for (String path : bare) {
-                    String val = LoginSupport.extractField(node, path);
-                    if (val != null && !val.isBlank()) {
-                        result.extractedOrderId = val;
-                        result.orderDetailUrl = ex.url;
-                        return;
-                    }
-                }
-            }
         }
         result.errors.add("Could not find an order id at \"" + (configured == null ? "orderId" : configured)
                 + "\" or any common pattern in an order-related response.");
+    }
+
+    private static String findField(CapturedExchange ex, List<String> paths) {
+        if (ex.body == null || ex.body.isBlank()) return null;
+        JsonNode node;
+        try {
+            node = JSON.readTree(ex.body);
+        } catch (Exception ignored) {
+            return null; // not JSON
+        }
+        for (String path : paths) {
+            String val = LoginSupport.extractField(node, path);
+            if (val != null && !val.isBlank()) return val;
+        }
+        return null;
     }
 
     /** Captures xhr/fetch/JSON traffic the same way the recon crawl's own hook does, except it keeps a
