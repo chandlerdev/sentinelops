@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -378,6 +378,95 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       setIdEnumResult({ ...idEnumResult, [probeId]: { error: e.message } });
     } finally {
       setIdEnumBusy(null);
+    }
+  }
+
+  // ---- Vertical privilege escalation / HTTP method tampering (ACC-02, ACC-08) ----
+  const [privEscProbesList, setPrivEscProbesList] = useState<any[]>([]);
+  const blankPrivEsc = { label: "", identityId: "", method: "GET", url: "", bodyTemplate: "" };
+  const [privEscForm, setPrivEscForm] = useState(blankPrivEsc);
+  const vPrivEsc = useValidation();
+  const [privEscResult, setPrivEscResult] = useState<Record<string, any>>({});
+  const [privEscBusy, setPrivEscBusy] = useState<string | null>(null);
+  async function openPrivEsc(t: any) {
+    setPanel({ targetId: t.id, kind: "privesc" });
+    setPrivEscForm({ ...blankPrivEsc, url: t.baseUrl ? t.baseUrl.replace(/\/$/, "") + "/admin" : `https://${t.value}/admin` });
+    setPrivEscResult({});
+    try {
+      const [probesList, idsList] = await Promise.all([api.privEscProbes(id, t.id), api.testIdentities(id, t.id)]);
+      setPrivEscProbesList(probesList);
+      setIdentities(idsList);
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addPrivEsc(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vPrivEsc.check({
+      label: { label: "Label", value: privEscForm.label },
+      identityId: { label: "Identity", value: privEscForm.identityId },
+      method: { label: "Method", value: privEscForm.method },
+      url: { label: "URL", value: privEscForm.url },
+    })) return;
+    const r = await run("panel", () => api.createPrivEscProbe(id, t.id, privEscForm), "Privilege escalation probe saved.");
+    if (r) { setPrivEscForm({ ...blankPrivEsc, url: privEscForm.url }); setPrivEscProbesList(await api.privEscProbes(id, t.id)); }
+  }
+  async function removePrivEsc(t: any, probeId: string) {
+    await run("panel", () => api.deletePrivEscProbe(id, t.id, probeId), "Privilege escalation probe removed.");
+    setPrivEscProbesList(await api.privEscProbes(id, t.id));
+  }
+  async function runPrivEsc(t: any, probeId: string) {
+    setNotes({});
+    setPrivEscBusy(probeId);
+    try {
+      const r = await api.runPrivEscProbe(id, t.id, probeId);
+      setPrivEscResult({ ...privEscResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setPrivEscResult({ ...privEscResult, [probeId]: { error: e.message } });
+    } finally {
+      setPrivEscBusy(null);
+    }
+  }
+
+  // ---- Registration/account abuse (Category B: REG-01 duplicate email, REG-02 response leak, REG-03 mass assignment) ----
+  const [registrationProbesList, setRegistrationProbesList] = useState<any[]>([]);
+  const blankRegistration = { label: "", registerUrl: "", method: "POST", bodyTemplate: '{"email":"{{email}}","password":"Probe-1234!"}' };
+  const [registrationForm, setRegistrationForm] = useState(blankRegistration);
+  const vRegistration = useValidation();
+  const [registrationResult, setRegistrationResult] = useState<Record<string, any>>({});
+  const [registrationBusy, setRegistrationBusy] = useState<string | null>(null);
+  async function openRegistration(t: any) {
+    setPanel({ targetId: t.id, kind: "registration" });
+    setRegistrationForm({ ...blankRegistration, registerUrl: t.baseUrl ? t.baseUrl.replace(/\/$/, "") + "/api/register" : `https://${t.value}/api/register` });
+    setRegistrationResult({});
+    try { setRegistrationProbesList(await api.registrationProbes(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addRegistration(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vRegistration.check({
+      label: { label: "Label", value: registrationForm.label },
+      registerUrl: { label: "Registration URL", value: registrationForm.registerUrl },
+      bodyTemplate: { label: "Body template", value: registrationForm.bodyTemplate },
+    })) return;
+    const r = await run("panel", () => api.createRegistrationProbe(id, t.id, registrationForm), "Registration probe saved.");
+    if (r) { setRegistrationForm({ ...blankRegistration, registerUrl: registrationForm.registerUrl }); setRegistrationProbesList(await api.registrationProbes(id, t.id)); }
+  }
+  async function removeRegistration(t: any, probeId: string) {
+    await run("panel", () => api.deleteRegistrationProbe(id, t.id, probeId), "Registration probe removed.");
+    setRegistrationProbesList(await api.registrationProbes(id, t.id));
+  }
+  async function runRegistration(t: any, probeId: string) {
+    setNotes({});
+    setRegistrationBusy(probeId);
+    try {
+      const r = await api.runRegistrationProbe(id, t.id, probeId);
+      setRegistrationResult({ ...registrationResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setRegistrationResult({ ...registrationResult, [probeId]: { error: e.message } });
+    } finally {
+      setRegistrationBusy(null);
     }
   }
 
@@ -1023,6 +1112,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openFlow(t); }}>Guided flow</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openPrivEsc(t); }}>Privilege escalation probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRegistration(t); }}>Registration abuse probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</Btn>}
@@ -1340,7 +1431,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       <div style={{ marginTop: 4 }}>
                         <Btn small kind="ghost" onClick={() => tryLogin(t, idt.id)}>Test login</Btn>
                         <Btn small kind="ghost" disabled={authChecksBusy === idt.id} onClick={() => runAuthChecks(t, idt.id)}>
-                          {authChecksBusy === idt.id ? "Running…" : "Run auth checks (AUTH-11, AUTH-12)"}
+                          {authChecksBusy === idt.id ? "Running…" : "Run auth checks (AUTH-02, 11, 12)"}
                         </Btn>
                         <Btn small kind="ghost" disabled={defaultCredsBusy === idt.id} onClick={() => runDefaultCreds(t, idt.id)}>
                           {defaultCredsBusy === idt.id ? "Checking…" : "Try default credentials (NET-07)"}
@@ -1788,6 +1879,162 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     </Grid>
                     <div style={mr}>
                       <Btn type="submit" small disabled={!idEnumForm.label.trim() || !idEnumForm.urlTemplate.trim() || !idEnumForm.identityId || !idEnumForm.idPath.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "privesc" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Vertical privilege escalation / HTTP method tampering (ACC-02, ACC-08).</b> Pick a
+                    lower-privileged test identity and a method+URL you believe <b>should</b> be denied to it
+                    (e.g. an admin-only page or action). The engine sends that identity&apos;s session there; if
+                    it is correctly denied, it also tries a few other HTTP verbs on the same URL to catch
+                    authorization enforced on one verb but not another. Needs a signed authorization that
+                    allows ACTIVE and authenticated testing.
+                  </p>
+                  {identities.length === 0 && (
+                    <p style={{ color: colors.warn, margin: "0 0 10px" }}>Add a test identity first.</p>
+                  )}
+                  {privEscProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No privilege escalation probes yet.</p>}
+                  {privEscProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.method} {pr.url}</span>
+                      <div style={{ color: colors.muted, fontSize: 12 }}>
+                        {identities.find((x) => x.id === pr.identityId)?.label || pr.identityId}
+                      </div>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={privEscBusy === pr.id} onClick={() => runPrivEsc(t, pr.id)}>
+                          {privEscBusy === pr.id ? "Running…" : "Run privilege escalation check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removePrivEsc(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {privEscResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {privEscResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{privEscResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {privEscResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {privEscResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {privEscResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addPrivEsc(e, t)} noValidate className="sep">
+                    <strong>Add a privilege escalation probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vPrivEsc.errors.label} hint="e.g. Admin user list">
+                        <input value={privEscForm.label} onChange={(e) => { setPrivEscForm({ ...privEscForm, label: e.target.value }); vPrivEsc.clear("label"); }} />
+                      </Field>
+                      <Field label="Identity" required error={vPrivEsc.errors.identityId}>
+                        <select value={privEscForm.identityId} onChange={(e) => { setPrivEscForm({ ...privEscForm, identityId: e.target.value }); vPrivEsc.clear("identityId"); }}>
+                          <option value="">Select…</option>
+                          {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Method" required error={vPrivEsc.errors.method} hint="The method you expect to be DENIED">
+                        <select value={privEscForm.method} onChange={(e) => setPrivEscForm({ ...privEscForm, method: e.target.value })}>
+                          {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => <option key={m}>{m}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="URL" required error={vPrivEsc.errors.url} hint="On this target's own host">
+                        <input value={privEscForm.url} onChange={(e) => { setPrivEscForm({ ...privEscForm, url: e.target.value }); vPrivEsc.clear("url"); }} />
+                      </Field>
+                      <Field label="Body template" hint="JSON body for non-GET methods (optional)">
+                        <input value={privEscForm.bodyTemplate} onChange={(e) => setPrivEscForm({ ...privEscForm, bodyTemplate: e.target.value })} />
+                      </Field>
+                    </Grid>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!privEscForm.label.trim() || !privEscForm.identityId || !privEscForm.url.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "registration" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Registration/account abuse (REG-01 duplicate email, REG-02 response leak, REG-03 mass
+                    assignment).</b> No test identity needed — each run registers its own throwaway account(s)
+                    against the registration endpoint you configure. The body template must contain the literal
+                    placeholder <code>{"{{email}}"}</code> exactly once; a fresh unique email is substituted in
+                    on every run. This creates real accounts on the target — expect to see (and can clean up)
+                    probe accounts afterwards.
+                  </p>
+                  {registrationProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No registration probes yet.</p>}
+                  {registrationProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.method} {pr.registerUrl}</span>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={registrationBusy === pr.id} onClick={() => runRegistration(t, pr.id)}>
+                          {registrationBusy === pr.id ? "Running…" : "Run registration abuse check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeRegistration(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {registrationResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {registrationResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{registrationResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {registrationResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {registrationResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {registrationResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addRegistration(e, t)} noValidate className="sep">
+                    <strong>Add a registration probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vRegistration.errors.label} hint="e.g. Customer signup">
+                        <input value={registrationForm.label} onChange={(e) => { setRegistrationForm({ ...registrationForm, label: e.target.value }); vRegistration.clear("label"); }} />
+                      </Field>
+                      <Field label="Registration URL" required error={vRegistration.errors.registerUrl} hint="On this target's own host">
+                        <input value={registrationForm.registerUrl} onChange={(e) => { setRegistrationForm({ ...registrationForm, registerUrl: e.target.value }); vRegistration.clear("registerUrl"); }} />
+                      </Field>
+                      <Field label="Method">
+                        <select value={registrationForm.method} onChange={(e) => setRegistrationForm({ ...registrationForm, method: e.target.value })}>
+                          {["POST", "PUT"].map((m) => <option key={m}>{m}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Body template" required error={vRegistration.errors.bodyTemplate} hint='JSON; must contain "{{email}}" exactly once'>
+                        <input value={registrationForm.bodyTemplate} onChange={(e) => { setRegistrationForm({ ...registrationForm, bodyTemplate: e.target.value }); vRegistration.clear("bodyTemplate"); }} />
+                      </Field>
+                    </Grid>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!registrationForm.label.trim() || !registrationForm.registerUrl.trim() || !registrationForm.bodyTemplate.trim()}>Save probe</Btn>
                     </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
@@ -2535,7 +2782,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </select>
           <select style={{ width: 140 }} value={fFilter.tool || ""} onChange={(e) => setFFilter({ ...fFilter, tool: e.target.value || undefined })}>
             <option value="">All tools</option>
-            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "idenum-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
+            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "idenum-logic", "privesc-logic", "registration-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         {findings.length === 0

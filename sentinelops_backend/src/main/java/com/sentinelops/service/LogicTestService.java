@@ -11,6 +11,8 @@ import com.sentinelops.service.logic.DnsHygieneChecks;
 import com.sentinelops.service.logic.IdEnumChecks;
 import com.sentinelops.service.logic.IdorChecks;
 import com.sentinelops.service.logic.OtpChecks;
+import com.sentinelops.service.logic.PrivEscChecks;
+import com.sentinelops.service.logic.RegistrationChecks;
 import com.sentinelops.service.logic.UploadChecks;
 import com.sentinelops.service.scanner.NormalizedFinding;
 import com.sentinelops.util.SecretBox;
@@ -73,6 +75,14 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == DefaultCredentialChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromPrivEsc(PrivEscChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == PrivEscChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
+        static CheckView fromRegistration(RegistrationChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == RegistrationChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         /** npm's own advisory database already confirms these; every entry is reported, never a 3-state guess. */
         static CheckView fromDependency(NormalizedFinding f) {
             return new CheckView("npm-advisory", f.title(), "VULNERABLE", f.severity().name(), f.description());
@@ -91,6 +101,8 @@ public class LogicTestService {
     private final BusinessLogicProbeService businessProbes;
     private final OtpProbeService otpProbes;
     private final DependencyManifestService dependencyManifests;
+    private final PrivEscProbeService privEscProbes;
+    private final RegistrationProbeService registrationProbes;
     private final AuthorizationGateService gate;
     private final SettingsService settings;
     private final AuthSessionChecks authChecks;
@@ -102,6 +114,8 @@ public class LogicTestService {
     private final DnsHygieneChecks dnsHygieneChecks;
     private final DefaultCredentialChecks defaultCredentialChecks;
     private final DependencyChecks dependencyChecks;
+    private final PrivEscChecks privEscChecks;
+    private final RegistrationChecks registrationChecks;
     private final ScanExecutor scanExecutor;
     private final ScanRunRepository scanRuns;
     private final AuditService audit;
@@ -111,11 +125,13 @@ public class LogicTestService {
                             IdEnumProbeService idEnumProbes, UploadProbeService uploadProbes,
                             BusinessLogicProbeService businessProbes, OtpProbeService otpProbes,
                             DependencyManifestService dependencyManifests,
+                            PrivEscProbeService privEscProbes, RegistrationProbeService registrationProbes,
                             AuthorizationGateService gate, SettingsService settings, AuthSessionChecks authChecks,
                             IdorChecks idorChecks, IdEnumChecks idEnumChecks, UploadChecks uploadChecks,
                             BusinessLogicChecks businessChecks,
                             OtpChecks otpChecks, DnsHygieneChecks dnsHygieneChecks,
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
+                            PrivEscChecks privEscChecks, RegistrationChecks registrationChecks,
                             ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props) {
         this.identityLookup = identityLookup;
         this.idorProbes = idorProbes;
@@ -124,6 +140,8 @@ public class LogicTestService {
         this.businessProbes = businessProbes;
         this.otpProbes = otpProbes;
         this.dependencyManifests = dependencyManifests;
+        this.privEscProbes = privEscProbes;
+        this.registrationProbes = registrationProbes;
         this.gate = gate;
         this.settings = settings;
         this.authChecks = authChecks;
@@ -135,6 +153,8 @@ public class LogicTestService {
         this.dnsHygieneChecks = dnsHygieneChecks;
         this.defaultCredentialChecks = defaultCredentialChecks;
         this.dependencyChecks = dependencyChecks;
+        this.privEscChecks = privEscChecks;
+        this.registrationChecks = registrationChecks;
         this.scanExecutor = scanExecutor;
         this.scanRuns = scanRuns;
         this.audit = audit;
@@ -233,6 +253,7 @@ public class LogicTestService {
 
         String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(identity.getEncPassword());
         List<AuthSessionChecks.Result> raw = new ArrayList<>();
+        raw.add(authChecks.checkLockout(identity, password));
         raw.add(authChecks.checkLogoutSessionReuse(identity, password));
         raw.addAll(authChecks.checkJwt(identity, password));
         raw.add(authChecks.checkResponseLeak(identity, password));
@@ -472,5 +493,73 @@ public class LogicTestService {
                 "manifest=" + m.getLabel() + " findings=" + toRecord.size());
 
         return new RunResult(run.getId(), toRecord.stream().map(CheckView::fromDependency).toList(), toRecord.size());
+    }
+
+    /**
+     * ACC-02 (vertical privilege escalation) / ACC-08 (HTTP method tampering): a lower-privileged test
+     * identity's session is sent to a URL/method the tester asserts is role-restricted.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runPrivEscCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = identityLookup.target(engagementId, targetId);
+        PrivEscProbe p = privEscProbes.probe(targetId, probeId);
+        TestIdentity identity = identityLookup.identity(targetId, p.getIdentityId());
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.priv_esc_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(identity.getEncPassword());
+        List<PrivEscChecks.Result> raw = privEscChecks.checkRoleGatedAccess(identity, password, p.getMethod(), p.getUrl(), p.getBodyTemplate());
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        for (var r : raw) {
+            if (r.verdict() == PrivEscChecks.Verdict.VULNERABLE) {
+                toRecord.add(new NormalizedFinding("privesc-" + r.checkId().toLowerCase(), r.title(), r.severity(),
+                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
+            }
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "privesc-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "privesc-logic", ScanMode.ACTIVE, toRecord, actor, "logic.priv_esc_check",
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromPrivEsc).toList(), toRecord.size());
+    }
+
+    /**
+     * Category B (REG-01 duplicate email, REG-02 response leak, REG-03 mass assignment). No test identity
+     * is involved - this registers its own throwaway account(s) against the configured registration endpoint.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runRegistrationCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = registrationProbes.target(engagementId, targetId);
+        RegistrationProbe p = registrationProbes.probe(targetId, probeId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.registration_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        List<RegistrationChecks.Result> raw = registrationChecks.checkAll(p.getRegisterUrl(), p.getMethod(), p.getBodyTemplate());
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        for (var r : raw) {
+            if (r.verdict() == RegistrationChecks.Verdict.VULNERABLE) {
+                toRecord.add(new NormalizedFinding("reg-" + r.checkId().toLowerCase(), r.title(), r.severity(),
+                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
+            }
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "registration-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "registration-logic", ScanMode.ACTIVE, toRecord, actor, "logic.registration_check",
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromRegistration).toList(), toRecord.size());
     }
 }

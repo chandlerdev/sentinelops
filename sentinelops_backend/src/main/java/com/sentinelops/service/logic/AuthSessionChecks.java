@@ -49,6 +49,66 @@ public class AuthSessionChecks {
 
     private boolean ok(int status) { return status >= 200 && status < 300; }
 
+    private static final int LOCKOUT_PROBE_ATTEMPTS = 8;
+
+    private static boolean looksLocked(int status, String detail) {
+        if (status == 429) return true;
+        String d = detail == null ? "" : detail.toLowerCase(java.util.Locale.ROOT);
+        return d.contains("lock") || d.contains("too many") || d.contains("rate limit") || d.contains("try again later");
+    }
+
+    /**
+     * AUTH-02: does the login endpoint lock or rate-limit after repeated wrong passwords? Sends a small,
+     * bounded number of deliberately wrong passwords, then immediately retries the identity's REAL password.
+     * Bounded at {@link #LOCKOUT_PROBE_ATTEMPTS} so this never risks locking the test identity out for long,
+     * and the real password is always tried right after the loop (or as soon as a lockout signal appears).
+     */
+    public Result checkLockout(TestIdentity identity, String realPassword) {
+        final String id = "AUTH-02";
+        final String title = "No account lockout / rate-limit after repeated failed logins";
+        if (identity.getLoginUrl() == null || identity.getLoginUrl().isBlank()) {
+            return Result.review(id, title, "No login URL is configured for this identity.");
+        }
+
+        for (int i = 0; i < LOCKOUT_PROBE_ATTEMPTS; i++) {
+            var wrong = login.attempt(identity, "Wr0ng-Probe-" + i + "-" + System.nanoTime());
+            if (looksLocked(wrong.httpStatus(), wrong.detail())) {
+                var real = login.attempt(identity, realPassword);
+                if (real.success() && real.sessionCaptured()) {
+                    return Result.review(id, title, "A wrong-password attempt (#" + (i + 1) + ") returned a "
+                            + "lockout/rate-limit-looking response (" + wrong.httpStatus() + " \"" + brief(wrong.detail())
+                            + "\"), but the correct password logged in right after anyway. Inconsistent behaviour; review manually.");
+                }
+                return new Result(id, title, Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, identity.getLoginUrl(),
+                        "After " + (i + 1) + " wrong-password attempt(s), the login endpoint started refusing even "
+                                + "the correct password (evidence: " + wrong.httpStatus() + " \"" + brief(wrong.detail())
+                                + "\"). A lockout/rate-limit control appears to be in place. The test identity may be "
+                                + "temporarily locked - wait before reusing it.", null);
+            }
+        }
+
+        var real = login.attempt(identity, realPassword);
+        if (real.success() && real.sessionCaptured()) {
+            return new Result(id, title, Verdict.VULNERABLE, Severity.MEDIUM, identity.getLoginUrl(),
+                    "Sent " + LOCKOUT_PROBE_ATTEMPTS + " wrong-password login attempts in a row, then the correct "
+                            + "password, and it logged in without any delay, CAPTCHA or lockout. This endpoint has no "
+                            + "visible brute-force protection, so an attacker with enough time can keep guessing "
+                            + "passwords without being slowed down or blocked. (Only " + LOCKOUT_PROBE_ATTEMPTS
+                            + " attempts were sent in this probe; a higher threshold further out was not tested.)",
+                    "Lock or rate-limit the account (or the source IP) after a small number of consecutive failed "
+                            + "login attempts, add a CAPTCHA/backoff, and log/alert on repeated failures.");
+        }
+        return Result.review(id, title, "After " + LOCKOUT_PROBE_ATTEMPTS + " wrong-password attempts, the correct "
+                + "password also failed (status " + real.httpStatus() + " \"" + brief(real.detail())
+                + "\") without a clear lockout signal. Could be a real lockout, a transient issue, or a credential "
+                + "problem; review manually before reusing this identity.");
+    }
+
+    private static String brief(String s) {
+        if (s == null) return "";
+        return s.length() <= 200 ? s : s.substring(0, 197) + "...";
+    }
+
     /** AUTH-12: does the session still work after logout? */
     public Result checkLogoutSessionReuse(TestIdentity identity, String password) {
         final String id = "AUTH-12";

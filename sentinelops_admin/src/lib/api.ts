@@ -203,6 +203,22 @@ export const api = {
   runIdEnumProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/id-enum-probes/${probeId}/run`),
 
+  // ACC-02 / ACC-08: vertical privilege escalation + HTTP method tampering.
+  privEscProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/priv-esc-probes`),
+  createPrivEscProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/priv-esc-probes`, p),
+  deletePrivEscProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/priv-esc-probes/${probeId}`),
+  runPrivEscProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/priv-esc-probes/${probeId}/run`),
+
+  // Category B: registration/account-abuse (REG-01 duplicate email, REG-02 response leak, REG-03 mass assignment).
+  registrationProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/registration-probes`),
+  createRegistrationProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/registration-probes`, p),
+  deleteRegistrationProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/registration-probes/${probeId}`),
+  runRegistrationProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/registration-probes/${probeId}/run`),
+
   // Browser-based reconnaissance / API discovery engine (Playwright). Read-only crawl, no attack payload.
   startRecon: (id: string, tid: string, identityId: string | null) =>
     post(`/engagements/${id}/targets/${tid}/recon/start`, { identityId }),

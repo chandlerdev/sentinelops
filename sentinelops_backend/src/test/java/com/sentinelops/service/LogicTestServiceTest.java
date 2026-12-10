@@ -120,9 +120,13 @@ class LogicTestServiceTest {
         when(targets.findById("t1")).thenReturn(Optional.of(t));
         var dependencyManifestService = new DependencyManifestService(dependencyRepo, targets, mock(AccessService.class), mock(AuditService.class));
         return new LogicTestService(identityService, idorProbeService, idEnumProbeService, uploadProbeService,
-                businessProbeService, otpProbeService, dependencyManifestService, gate, settings, authChecks, idorChecks,
+                businessProbeService, otpProbeService, dependencyManifestService,
+                mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
+                gate, settings, authChecks, idorChecks,
                 mock(IdEnumChecks.class), uploadChecks, businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks,
-                dependencyChecks, realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
+                dependencyChecks, mock(com.sentinelops.service.logic.PrivEscChecks.class),
+                mock(com.sentinelops.service.logic.RegistrationChecks.class),
+                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
     }
 
     private static AuthorizationGateService.GateResult allowed(Authorization a, Target t) {
@@ -210,6 +214,9 @@ class LogicTestServiceTest {
         when(settings.isActiveScanningEnabled()).thenReturn(true);
 
         var checks = mock(AuthSessionChecks.class);
+        when(checks.checkLockout(any(), any())).thenReturn(
+                new AuthSessionChecks.Result("AUTH-02", "No account lockout / rate-limit after repeated failed logins",
+                        AuthSessionChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/login", null, null));
         when(checks.checkLogoutSessionReuse(any(), any())).thenReturn(
                 new AuthSessionChecks.Result("AUTH-12", "Session usable after logout", AuthSessionChecks.Verdict.VULNERABLE,
                         Severity.HIGH, "https://app.example.com/me", "still works after logout", "invalidate server-side"));
@@ -231,7 +238,7 @@ class LogicTestServiceTest {
                 mock(IdorChecks.class), findingRepo);
         var result = svc.runAuthChecks("e1", "t1", "i1", "tess@x.com");
 
-        assertEquals(4, result.checks().size(), "every check result is reported, not just the vulnerable one");
+        assertEquals(5, result.checks().size(), "every check result is reported, not just the vulnerable one");
         assertEquals(1, result.vulnerableCount());
         assertEquals(1, saved.size(), "only the VULNERABLE verdict is stored as a finding");
         assertEquals("Session usable after logout", saved.get(0).getTitle());
