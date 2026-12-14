@@ -48,6 +48,35 @@ public final class ReconRunnerMain {
             "date_of_birth", "dob", "salary", "employee_id", "warehouse", "stock_location", "internal_id");
     private static final int SENSITIVE_SCAN_MAX_DEPTH = 3;
     private static final int SENSITIVE_SCAN_MAX_NODES = 500;
+    private static final int HIDDEN_LINK_MAX_PER_PAGE = 5;
+
+    /** Finds links that only exist inside CSS/attribute-hidden markup (display:none, visibility:hidden,
+     *  the HTML `hidden` attribute), whether as an {@code <a href>} or an inline {@code onclick} navigation,
+     *  walking up to each ancestor so a hidden *container* around a plain link still counts. Returns the
+     *  hidden and visible href sets separately so the caller can tell which hidden links are NOT also
+     *  reachable from the visible page (the actual disclosure signal). */
+    private static final String HIDDEN_LINKS_JS =
+            "(() => {" +
+            "  function isHidden(el) {" +
+            "    while (el && el.nodeType === 1) {" +
+            "      const cs = window.getComputedStyle(el);" +
+            "      if (cs.display === 'none' || cs.visibility === 'hidden' || el.hidden) return true;" +
+            "      el = el.parentElement;" +
+            "    }" +
+            "    return false;" +
+            "  }" +
+            "  const hidden = new Set(); const visible = new Set();" +
+            "  document.querySelectorAll('a[href]').forEach(a => {" +
+            "    const href = a.getAttribute('href');" +
+            "    if (href) (isHidden(a) ? hidden : visible).add(href);" +
+            "  });" +
+            "  document.querySelectorAll('[onclick]').forEach(el => {" +
+            "    const oc = el.getAttribute('onclick') || '';" +
+            "    const m = oc.match(/location(?:\\.href)?\\s*=\\s*['\"]([^'\"]+)['\"]/);" +
+            "    if (m) (isHidden(el) ? hidden : visible).add(m[1]);" +
+            "  });" +
+            "  return { hidden: Array.from(hidden), visible: Array.from(visible) };" +
+            "})()";
 
     public static void main(String[] args) {
         // Dispatch: the SAME jar/image also runs the guided business-flow runner, picked by a leading
@@ -168,6 +197,51 @@ public final class ReconRunnerMain {
         discoverLinks(page, url);
         inspectScripts(page, url);
         inspectStorage(page, url);
+        inspectHiddenContent(page, url);
+    }
+
+    /** Flags links that exist only inside hidden HTML - invisible on the rendered page but readable by
+     *  anyone who views the page source. Only the hidden URL and the page it was found on are recorded;
+     *  that's the disclosure itself, not a secret value, so unlike the js/storage/data-exposure scans
+     *  above it is fine to keep verbatim. */
+    private void inspectHiddenContent(Page page, String currentUrl) {
+        Object raw;
+        try {
+            raw = page.evaluate(HIDDEN_LINKS_JS);
+        } catch (Exception ex) {
+            return;
+        }
+        if (!(raw instanceof Map<?, ?> map)) return;
+        List<String> hidden = toStringList(map.get("hidden"));
+        List<String> visible = toStringList(map.get("visible"));
+        for (HiddenLinkFinding f : extractHiddenOnlyLinks(currentUrl, hidden, visible, config.allowedOrigins)) {
+            result.hiddenLinkFindings.add(f);
+        }
+    }
+
+    /** Pure (no Playwright) so it's unit-testable: given a page's hidden-markup hrefs and its
+     *  visible-markup hrefs, returns the hidden ones that are NOT also reachable from the visible page,
+     *  resolved to absolute same-origin URLs, capped per page. */
+    static List<HiddenLinkFinding> extractHiddenOnlyLinks(String currentUrl, Collection<String> hiddenHrefs,
+                                                            Collection<String> visibleHrefs, List<String> allowedOrigins) {
+        List<HiddenLinkFinding> out = new ArrayList<>();
+        Set<String> visibleResolved = new LinkedHashSet<>();
+        for (String href : visibleHrefs) {
+            String r = OriginAllowlist.resolve(currentUrl, href);
+            if (r != null) visibleResolved.add(r);
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        for (String href : hiddenHrefs) {
+            if (out.size() >= HIDDEN_LINK_MAX_PER_PAGE) break;
+            String resolved = OriginAllowlist.resolve(currentUrl, href);
+            if (resolved == null || !OriginAllowlist.isAllowedOrigin(resolved, allowedOrigins)) continue;
+            if (visibleResolved.contains(resolved) || !seen.add(resolved)) continue;
+            HiddenLinkFinding f = new HiddenLinkFinding();
+            f.pageUrl = currentUrl;
+            f.hiddenUrl = resolved;
+            out.add(f);
+        }
+        return out;
     }
 
     private void discoverLinks(Page page, String currentUrl) {
@@ -466,6 +540,12 @@ public final class ReconRunnerMain {
             n.put("fieldName", f.fieldName);
             return n;
         }));
+        root.set("hiddenLinkFindings", toArray(result.hiddenLinkFindings, f -> {
+            ObjectNode n = JSON.createObjectNode();
+            n.put("pageUrl", f.pageUrl);
+            n.put("hiddenUrl", f.hiddenUrl);
+            return n;
+        }));
         ArrayNode errors = root.putArray("errors");
         for (String e : result.errors) errors.add(e);
 
@@ -522,6 +602,7 @@ public final class ReconRunnerMain {
         List<JsFinding> jsFindings = new ArrayList<>();
         List<StorageFinding> storageFindings = new ArrayList<>();
         List<DataExposureFinding> dataExposureFindings = new ArrayList<>();
+        List<HiddenLinkFinding> hiddenLinkFindings = new ArrayList<>();
         List<String> errors = new ArrayList<>();
     }
 
@@ -538,4 +619,6 @@ public final class ReconRunnerMain {
     static final class StorageFinding { String storageType, key, issue; }
 
     static final class DataExposureFinding { String method, url, fieldName; }
+
+    static final class HiddenLinkFinding { String pageUrl, hiddenUrl; }
 }

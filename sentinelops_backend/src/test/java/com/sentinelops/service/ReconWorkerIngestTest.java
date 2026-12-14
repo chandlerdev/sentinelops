@@ -88,4 +88,28 @@ class ReconWorkerIngestTest {
 
         assertFalse(saved[0].isResourceBased());
     }
+
+    @Test
+    void aHiddenLinkFindingFromTheCrawlBecomesANormalizedFinding() throws Exception {
+        var endpoints = mock(DiscoveredEndpointRepository.class);
+        var pages = mock(DiscoveredPageRepository.class);
+        var scanExecutor = mock(ScanExecutor.class);
+        var scanRuns = mock(ScanRunRepository.class);
+        var worker = new ReconWorker(mock(ReconCrawlRepository.class), pages, endpoints, mock(TestIdentityRepository.class),
+                mock(AuthorizationGateService.class), mock(DockerRunner.class), scanExecutor,
+                scanRuns, mock(AuditService.class), new AppProperties(),
+                mock(TransactionTemplate.class), new EndpointClassifier());
+
+        Target target = new Target("t1", "e1", TargetKind.DOMAIN, "zmartrestpro.desss-portfolio.com", "tess");
+        var resultJson = JSON.readTree("{\"pages\":[],\"endpoints\":[],\"jsFindings\":[],\"storageFindings\":[],"
+                + "\"hiddenLinkFindings\":[{\"pageUrl\":\"https://zmartrestpro.desss-portfolio.com/login\","
+                + "\"hiddenUrl\":\"https://zmartrestpro.desss-portfolio.com/admin/other-tenant\"}]}");
+
+        ReconCrawl crawl = new ReconCrawl("c1", "e1", "t1", null, "tess");
+        worker.ingestResult(crawl, target, "auth1", "https://zmartrestpro.desss-portfolio.com", resultJson);
+
+        verify(scanExecutor).ingest(any(), eq(target), eq("recon"), eq(ScanMode.PASSIVE), argThat(findings ->
+                findings.size() == 1 && findings.get(0).ruleId().equals("recon-hidden-link")
+                        && findings.get(0).description().contains("https://zmartrestpro.desss-portfolio.com/admin/other-tenant")));
+    }
 }

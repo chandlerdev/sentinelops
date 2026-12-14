@@ -349,6 +349,23 @@ public class ReconWorker {
                             + "fields to an admin-only endpoint or strip them server-side before the response is sent.",
                     null));
         }
+        for (JsonNode f : result.path("hiddenLinkFindings")) {
+            String pageUrl = f.path("pageUrl").asText("");
+            String hiddenUrl = f.path("hiddenUrl").asText("");
+            findings.add(new NormalizedFinding("recon-hidden-link",
+                    "Recon: hidden page content links to a URL not shown to visitors", Severity.MEDIUM, pageUrl,
+                    "The browser recon crawl found HTML on " + pageUrl + " that is hidden from a normal visitor "
+                            + "(display:none/visibility:hidden/the hidden attribute) but still contains a working "
+                            + "link to " + hiddenUrl + " that is not reachable from anything visible on the page. "
+                            + "Anyone who views the page's HTML source - not just the rendered page - can discover "
+                            + "this URL, which may reveal internal paths, other customers'/tenants' identifiers, or "
+                            + "admin functionality that was never meant to be reachable this way.",
+                    "Remove links/URLs that should not be reachable from the page's HTML entirely rather than "
+                            + "hiding them with CSS, and enforce server-side authorization on the destination "
+                            + "regardless of how it was discovered.",
+                    null));
+        }
+
         int added = 0;
         if (!findings.isEmpty()) {
             ScanRun run = new ScanRun(UUID.randomUUID().toString(), crawl.getEngagementId(), authorizationId,
