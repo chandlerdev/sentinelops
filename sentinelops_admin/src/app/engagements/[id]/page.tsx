@@ -46,7 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [challenge, setChallenge] = useState<any>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
@@ -467,6 +467,86 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       setRegistrationResult({ ...registrationResult, [probeId]: { error: e.message } });
     } finally {
       setRegistrationBusy(null);
+    }
+  }
+
+  // ---- No-session forced-browsing admin access check (ACC-09) ----
+  const [authBypassProbesList, setAuthBypassProbesList] = useState<any[]>([]);
+  const blankAuthBypass = { label: "", method: "GET", url: "", bodyTemplate: "" };
+  const [authBypassForm, setAuthBypassForm] = useState(blankAuthBypass);
+  const vAuthBypass = useValidation();
+  const [authBypassResult, setAuthBypassResult] = useState<Record<string, any>>({});
+  const [authBypassBusy, setAuthBypassBusy] = useState<string | null>(null);
+  async function openAuthBypass(t: any) {
+    setPanel({ targetId: t.id, kind: "authbypass" });
+    setAuthBypassForm({ ...blankAuthBypass, url: t.baseUrl ? t.baseUrl.replace(/\/$/, "") + "/admin" : `https://${t.value}/admin` });
+    setAuthBypassResult({});
+    try { setAuthBypassProbesList(await api.authBypassProbes(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addAuthBypass(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    if (!vAuthBypass.check({
+      label: { label: "Label", value: authBypassForm.label },
+      url: { label: "URL", value: authBypassForm.url },
+    })) return;
+    const r = await run("panel", () => api.createAuthBypassProbe(id, t.id, authBypassForm), "Auth bypass probe saved.");
+    if (r) { setAuthBypassForm({ ...blankAuthBypass, url: authBypassForm.url }); setAuthBypassProbesList(await api.authBypassProbes(id, t.id)); }
+  }
+  async function removeAuthBypass(t: any, probeId: string) {
+    await run("panel", () => api.deleteAuthBypassProbe(id, t.id, probeId), "Auth bypass probe removed.");
+    setAuthBypassProbesList(await api.authBypassProbes(id, t.id));
+  }
+  async function runAuthBypass(t: any, probeId: string) {
+    setNotes({});
+    setAuthBypassBusy(probeId);
+    try {
+      const r = await api.runAuthBypassProbe(id, t.id, probeId);
+      setAuthBypassResult({ ...authBypassResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setAuthBypassResult({ ...authBypassResult, [probeId]: { error: e.message } });
+    } finally {
+      setAuthBypassBusy(null);
+    }
+  }
+
+  // ---- Verbose error/stack-trace disclosure + parameter-count auth-bypass pattern (ERR-01, ERR-02) ----
+  const [errorDisclosureProbesList, setErrorDisclosureProbesList] = useState<any[]>([]);
+  const blankErrorDisclosure = { label: "", method: "GET", url: "" };
+  const [errorDisclosureForm, setErrorDisclosureForm] = useState(blankErrorDisclosure);
+  const vErrorDisclosure = useValidation();
+  const [errorDisclosureResult, setErrorDisclosureResult] = useState<Record<string, any>>({});
+  const [errorDisclosureBusy, setErrorDisclosureBusy] = useState<string | null>(null);
+  async function openErrorDisclosure(t: any) {
+    setPanel({ targetId: t.id, kind: "errdisclosure" });
+    setErrorDisclosureForm({ ...blankErrorDisclosure, url: t.baseUrl ? t.baseUrl.replace(/\/$/, "") + "/auth/check" : `https://${t.value}/auth/check` });
+    setErrorDisclosureResult({});
+    try { setErrorDisclosureProbesList(await api.errorDisclosureProbes(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addErrorDisclosure(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    if (!vErrorDisclosure.check({
+      label: { label: "Label", value: errorDisclosureForm.label },
+      url: { label: "URL", value: errorDisclosureForm.url },
+    })) return;
+    const r = await run("panel", () => api.createErrorDisclosureProbe(id, t.id, errorDisclosureForm), "Error disclosure probe saved.");
+    if (r) { setErrorDisclosureForm({ ...blankErrorDisclosure, url: errorDisclosureForm.url }); setErrorDisclosureProbesList(await api.errorDisclosureProbes(id, t.id)); }
+  }
+  async function removeErrorDisclosure(t: any, probeId: string) {
+    await run("panel", () => api.deleteErrorDisclosureProbe(id, t.id, probeId), "Error disclosure probe removed.");
+    setErrorDisclosureProbesList(await api.errorDisclosureProbes(id, t.id));
+  }
+  async function runErrorDisclosure(t: any, probeId: string) {
+    setNotes({});
+    setErrorDisclosureBusy(probeId);
+    try {
+      const r = await api.runErrorDisclosureProbe(id, t.id, probeId);
+      setErrorDisclosureResult({ ...errorDisclosureResult, [probeId]: r });
+      if (r.vulnerableCount > 0) load();
+    } catch (e: any) {
+      setErrorDisclosureResult({ ...errorDisclosureResult, [probeId]: { error: e.message } });
+    } finally {
+      setErrorDisclosureBusy(null);
     }
   }
 
@@ -1114,6 +1194,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openPrivEsc(t); }}>Privilege escalation probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRegistration(t); }}>Registration abuse probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openAuthBypass(t); }}>No-session auth bypass probes</Btn>}
+                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openErrorDisclosure(t); }}>Error disclosure probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
                     {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</Btn>}
@@ -2040,6 +2122,147 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
                 </div>
               )}
+              {panel.kind === "authbypass" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>No-session forced-browsing admin access (ACC-09).</b> Modelled on a real pentest finding
+                    where an internal auth-check endpoint logged an attacker in with no credentials at all. Pick
+                    a method+URL you believe <b>should</b> require login (e.g. an admin page or internal
+                    auth-check route). The engine calls it with NO Authorization header and NO session cookie;
+                    a 2xx response with a real body means it is reachable by anyone, with no login at all.
+                  </p>
+                  {authBypassProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No auth bypass probes yet.</p>}
+                  {authBypassProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.method} {pr.url}</span>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={authBypassBusy === pr.id} onClick={() => runAuthBypass(t, pr.id)}>
+                          {authBypassBusy === pr.id ? "Running…" : "Run auth bypass check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeAuthBypass(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {authBypassResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {authBypassResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{authBypassResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {authBypassResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {authBypassResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {authBypassResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addAuthBypass(e, t)} noValidate className="sep">
+                    <strong>Add an auth bypass probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vAuthBypass.errors.label} hint="e.g. Admin panel (no session)">
+                        <input value={authBypassForm.label} onChange={(e) => { setAuthBypassForm({ ...authBypassForm, label: e.target.value }); vAuthBypass.clear("label"); }} />
+                      </Field>
+                      <Field label="Method" required error={vAuthBypass.errors.method}>
+                        <select value={authBypassForm.method} onChange={(e) => setAuthBypassForm({ ...authBypassForm, method: e.target.value })}>
+                          {["GET", "POST", "PUT", "DELETE"].map((m) => <option key={m}>{m}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="URL" required error={vAuthBypass.errors.url} hint="On this target's own host">
+                        <input value={authBypassForm.url} onChange={(e) => { setAuthBypassForm({ ...authBypassForm, url: e.target.value }); vAuthBypass.clear("url"); }} />
+                      </Field>
+                      <Field label="Body template" hint="JSON body for non-GET methods (optional)">
+                        <input value={authBypassForm.bodyTemplate} onChange={(e) => setAuthBypassForm({ ...authBypassForm, bodyTemplate: e.target.value })} />
+                      </Field>
+                    </Grid>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!authBypassForm.label.trim() || !authBypassForm.url.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "errdisclosure" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Verbose error / stack-trace disclosure (ERR-01) + parameter-count auth-bypass pattern
+                    (ERR-02).</b> Calls the URL as configured, then with mangled path segments, looking for a
+                    leaked stack trace or internal error page. If the leaked error names an exact argument
+                    count mismatch (as in a real pentest finding where a PHP "ArgumentCountError" revealed the
+                    missing parameter), it retries with the missing segment(s) added and flags it for manual
+                    review if that changes the response to something error-free — this matches a known
+                    authentication-bypass pattern and needs a human to confirm what access it actually grants.
+                  </p>
+                  {errorDisclosureProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No error disclosure probes yet.</p>}
+                  {errorDisclosureProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.method} {pr.url}</span>
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={errorDisclosureBusy === pr.id} onClick={() => runErrorDisclosure(t, pr.id)}>
+                          {errorDisclosureBusy === pr.id ? "Running…" : "Run error disclosure check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeErrorDisclosure(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {errorDisclosureResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {errorDisclosureResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{errorDisclosureResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {errorDisclosureResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {errorDisclosureResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {errorDisclosureResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addErrorDisclosure(e, t)} noValidate className="sep">
+                    <strong>Add an error disclosure probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vErrorDisclosure.errors.label} hint="e.g. Internal auth check">
+                        <input value={errorDisclosureForm.label} onChange={(e) => { setErrorDisclosureForm({ ...errorDisclosureForm, label: e.target.value }); vErrorDisclosure.clear("label"); }} />
+                      </Field>
+                      <Field label="Method" required error={vErrorDisclosure.errors.method}>
+                        <select value={errorDisclosureForm.method} onChange={(e) => setErrorDisclosureForm({ ...errorDisclosureForm, method: e.target.value })}>
+                          {["GET", "POST", "PUT", "DELETE"].map((m) => <option key={m}>{m}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="URL" required error={vErrorDisclosure.errors.url} hint="On this target's own host">
+                        <input value={errorDisclosureForm.url} onChange={(e) => { setErrorDisclosureForm({ ...errorDisclosureForm, url: e.target.value }); vErrorDisclosure.clear("url"); }} />
+                      </Field>
+                    </Grid>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!errorDisclosureForm.label.trim() || !errorDisclosureForm.url.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
               {panel.kind === "upload" && (
                 <div style={{ marginTop: 10, fontSize: 13 }}>
                   <p className="help">
@@ -2782,7 +3005,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </select>
           <select style={{ width: 140 }} value={fFilter.tool || ""} onChange={(e) => setFFilter({ ...fFilter, tool: e.target.value || undefined })}>
             <option value="">All tools</option>
-            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "idenum-logic", "privesc-logic", "registration-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
+            {["nuclei", "zap", "zap-api", "testssl", "nmap", "auth-logic", "idor-logic", "idenum-logic", "privesc-logic", "registration-logic", "authbypass-logic", "errdisclosure-logic", "upload-logic", "biz-logic", "otp-logic", "dns-hygiene", "default-creds", "dependency-scan", "manual"].map((s) => <option key={s}>{s}</option>)}
           </select>
         </div>
         {findings.length === 0

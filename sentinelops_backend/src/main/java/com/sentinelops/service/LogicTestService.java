@@ -3,11 +3,13 @@ package com.sentinelops.service;
 import com.sentinelops.config.AppProperties;
 import com.sentinelops.entity.*;
 import com.sentinelops.repository.ScanRunRepository;
+import com.sentinelops.service.logic.AuthBypassChecks;
 import com.sentinelops.service.logic.AuthSessionChecks;
 import com.sentinelops.service.logic.BusinessLogicChecks;
 import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
+import com.sentinelops.service.logic.ErrorDisclosureChecks;
 import com.sentinelops.service.logic.IdEnumChecks;
 import com.sentinelops.service.logic.IdorChecks;
 import com.sentinelops.service.logic.OtpChecks;
@@ -83,6 +85,14 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == RegistrationChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromAuthBypass(AuthBypassChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == AuthBypassChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
+        static CheckView fromErrorDisclosure(ErrorDisclosureChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == ErrorDisclosureChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         /** npm's own advisory database already confirms these; every entry is reported, never a 3-state guess. */
         static CheckView fromDependency(NormalizedFinding f) {
             return new CheckView("npm-advisory", f.title(), "VULNERABLE", f.severity().name(), f.description());
@@ -103,6 +113,8 @@ public class LogicTestService {
     private final DependencyManifestService dependencyManifests;
     private final PrivEscProbeService privEscProbes;
     private final RegistrationProbeService registrationProbes;
+    private final AuthBypassProbeService authBypassProbes;
+    private final ErrorDisclosureProbeService errorDisclosureProbes;
     private final AuthorizationGateService gate;
     private final SettingsService settings;
     private final AuthSessionChecks authChecks;
@@ -116,6 +128,8 @@ public class LogicTestService {
     private final DependencyChecks dependencyChecks;
     private final PrivEscChecks privEscChecks;
     private final RegistrationChecks registrationChecks;
+    private final AuthBypassChecks authBypassChecks;
+    private final ErrorDisclosureChecks errorDisclosureChecks;
     private final ScanExecutor scanExecutor;
     private final ScanRunRepository scanRuns;
     private final AuditService audit;
@@ -126,12 +140,14 @@ public class LogicTestService {
                             BusinessLogicProbeService businessProbes, OtpProbeService otpProbes,
                             DependencyManifestService dependencyManifests,
                             PrivEscProbeService privEscProbes, RegistrationProbeService registrationProbes,
+                            AuthBypassProbeService authBypassProbes, ErrorDisclosureProbeService errorDisclosureProbes,
                             AuthorizationGateService gate, SettingsService settings, AuthSessionChecks authChecks,
                             IdorChecks idorChecks, IdEnumChecks idEnumChecks, UploadChecks uploadChecks,
                             BusinessLogicChecks businessChecks,
                             OtpChecks otpChecks, DnsHygieneChecks dnsHygieneChecks,
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
                             PrivEscChecks privEscChecks, RegistrationChecks registrationChecks,
+                            AuthBypassChecks authBypassChecks, ErrorDisclosureChecks errorDisclosureChecks,
                             ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props) {
         this.identityLookup = identityLookup;
         this.idorProbes = idorProbes;
@@ -142,6 +158,8 @@ public class LogicTestService {
         this.dependencyManifests = dependencyManifests;
         this.privEscProbes = privEscProbes;
         this.registrationProbes = registrationProbes;
+        this.authBypassProbes = authBypassProbes;
+        this.errorDisclosureProbes = errorDisclosureProbes;
         this.gate = gate;
         this.settings = settings;
         this.authChecks = authChecks;
@@ -155,6 +173,8 @@ public class LogicTestService {
         this.dependencyChecks = dependencyChecks;
         this.privEscChecks = privEscChecks;
         this.registrationChecks = registrationChecks;
+        this.authBypassChecks = authBypassChecks;
+        this.errorDisclosureChecks = errorDisclosureChecks;
         this.scanExecutor = scanExecutor;
         this.scanRuns = scanRuns;
         this.audit = audit;
@@ -353,8 +373,9 @@ public class LogicTestService {
         }
 
         String password = identity == null ? null : new SecretBox(props.getSecurity().getSecretKey()).decrypt(identity.getEncPassword());
-        List<UploadChecks.Result> raw = uploadChecks.checkExtensionBypass(identity, password, p.getUploadUrl(),
-                p.getFieldName(), p.getRetrievalUrlTemplate());
+        List<UploadChecks.Result> raw = new ArrayList<>(uploadChecks.checkExtensionBypass(identity, password, p.getUploadUrl(),
+                p.getFieldName(), p.getRetrievalUrlTemplate()));
+        raw.add(uploadChecks.checkRceConfirmation(identity, password, p.getUploadUrl(), p.getFieldName(), p.getRetrievalUrlTemplate()));
 
         List<NormalizedFinding> toRecord = new ArrayList<>();
         for (var r : raw) {
@@ -561,5 +582,71 @@ public class LogicTestService {
                 "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
 
         return new RunResult(run.getId(), raw.stream().map(CheckView::fromRegistration).toList(), toRecord.size());
+    }
+
+    /**
+     * ACC-09: a URL/method the tester asserts should require login is called with NO auth header/cookie at
+     * all, modelled on a real pentest finding where an internal auth-check endpoint was fully reachable
+     * with no session.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runAuthBypassCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = authBypassProbes.target(engagementId, targetId);
+        AuthBypassProbe p = authBypassProbes.probe(targetId, probeId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.auth_bypass_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        AuthBypassChecks.Result raw = authBypassChecks.checkNoSessionAccess(p.getMethod(), p.getUrl(), p.getBodyTemplate());
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        if (raw.verdict() == AuthBypassChecks.Verdict.VULNERABLE) {
+            toRecord.add(new NormalizedFinding("authbypass-" + raw.checkId().toLowerCase(), raw.title(), raw.severity(),
+                    p.getLabel() + " @ " + raw.location(), raw.description(), raw.remediation(), null));
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "authbypass-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "authbypass-logic", ScanMode.ACTIVE, toRecord, actor, "logic.auth_bypass_check",
+                "probe=" + p.getLabel() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), List.of(CheckView.fromAuthBypass(raw)), toRecord.size());
+    }
+
+    /**
+     * ERR-01 (verbose error/stack-trace disclosure) and ERR-02 (parameter-count auth-bypass pattern),
+     * modelled on a real pentest finding where a leaked "ArgumentCountError" revealed exactly how many
+     * path segments an internal endpoint expected, and supplying them bypassed authentication entirely.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runErrorDisclosureCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = errorDisclosureProbes.target(engagementId, targetId);
+        ErrorDisclosureProbe p = errorDisclosureProbes.probe(targetId, probeId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.error_disclosure_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        List<ErrorDisclosureChecks.Result> raw = errorDisclosureChecks.checkVerboseError(p.getMethod(), p.getUrl());
+
+        List<NormalizedFinding> toRecord = new ArrayList<>();
+        for (var r : raw) {
+            if (r.verdict() == ErrorDisclosureChecks.Verdict.VULNERABLE) {
+                toRecord.add(new NormalizedFinding("errdisclosure-" + r.checkId().toLowerCase(), r.title(), r.severity(),
+                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
+            }
+        }
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "errdisclosure-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "errdisclosure-logic", ScanMode.ACTIVE, toRecord, actor, "logic.error_disclosure_check",
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromErrorDisclosure).toList(), toRecord.size());
     }
 }

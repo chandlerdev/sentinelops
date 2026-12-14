@@ -219,6 +219,22 @@ export const api = {
   runRegistrationProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/registration-probes/${probeId}/run`),
 
+  // ACC-09: no-session forced-browsing admin access check.
+  authBypassProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/auth-bypass-probes`),
+  createAuthBypassProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/auth-bypass-probes`, p),
+  deleteAuthBypassProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/auth-bypass-probes/${probeId}`),
+  runAuthBypassProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/auth-bypass-probes/${probeId}/run`),
+
+  // ERR-01 / ERR-02: verbose error/stack-trace disclosure + parameter-count auth-bypass pattern.
+  errorDisclosureProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/error-disclosure-probes`),
+  createErrorDisclosureProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/error-disclosure-probes`, p),
+  deleteErrorDisclosureProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/error-disclosure-probes/${probeId}`),
+  runErrorDisclosureProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/error-disclosure-probes/${probeId}/run`),
+
   // Browser-based reconnaissance / API discovery engine (Playwright). Read-only crawl, no attack payload.
   startRecon: (id: string, tid: string, identityId: string | null) =>
     post(`/engagements/${id}/targets/${tid}/recon/start`, { identityId }),

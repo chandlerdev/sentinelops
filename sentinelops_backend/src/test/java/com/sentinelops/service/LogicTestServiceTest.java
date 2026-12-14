@@ -122,10 +122,12 @@ class LogicTestServiceTest {
         return new LogicTestService(identityService, idorProbeService, idEnumProbeService, uploadProbeService,
                 businessProbeService, otpProbeService, dependencyManifestService,
                 mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
+                mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
                 gate, settings, authChecks, idorChecks,
                 mock(IdEnumChecks.class), uploadChecks, businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks,
                 dependencyChecks, mock(com.sentinelops.service.logic.PrivEscChecks.class),
                 mock(com.sentinelops.service.logic.RegistrationChecks.class),
+                mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
                 realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
     }
 
@@ -357,6 +359,9 @@ class LogicTestServiceTest {
                                 Severity.HIGH, "https://app.example.com/uploads/x.php", "accepted and retrievable", "validate by content"),
                         new UploadChecks.Result("FILE-06b", "Double-extension upload accepted", UploadChecks.Verdict.NOT_VULNERABLE,
                                 Severity.INFORMATIONAL, "https://app.example.com/upload", null, null)));
+        when(uploadChecks.checkRceConfirmation(isNull(), isNull(), eq("https://app.example.com/upload"), eq("file"), any()))
+                .thenReturn(new UploadChecks.Result("FILE-07", "Uploaded file is executed by the server (RCE), not just stored",
+                        UploadChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/upload", null, null));
 
         var findingRepo = mock(FindingRepository.class);
         when(findingRepo.findFirstByEngagementIdAndFingerprint(any(), any())).thenReturn(Optional.empty());
@@ -367,7 +372,7 @@ class LogicTestServiceTest {
                 settings, mock(AuthSessionChecks.class), mock(IdorChecks.class), uploadChecks, findingRepo);
         var result = svc.runUploadCheck("e1", "t1", "u1", "tess@x.com");
 
-        assertEquals(2, result.checks().size());
+        assertEquals(3, result.checks().size());
         assertEquals(1, result.vulnerableCount());
         assertEquals(1, saved.size());
         assertEquals("Dangerous extension accepted on upload", saved.get(0).getTitle());
@@ -392,6 +397,9 @@ class LogicTestServiceTest {
 
         var uploadChecks = mock(UploadChecks.class);
         when(uploadChecks.checkExtensionBypass(eq(a), eq("pw-ia"), any(), any(), any())).thenReturn(List.of());
+        when(uploadChecks.checkRceConfirmation(eq(a), eq("pw-ia"), any(), any(), any()))
+                .thenReturn(new UploadChecks.Result("FILE-07", "Uploaded file is executed by the server (RCE), not just stored",
+                        UploadChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/upload", null, null));
 
         var svc = service(t, repoWith(a), mock(IdorProbeRepository.class), uploadRepo, gate, settings,
                 mock(AuthSessionChecks.class), mock(IdorChecks.class), uploadChecks, mock(FindingRepository.class));
