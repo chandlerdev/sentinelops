@@ -219,6 +219,9 @@ class LogicTestServiceTest {
         when(checks.checkLockout(any(), any())).thenReturn(
                 new AuthSessionChecks.Result("AUTH-02", "No account lockout / rate-limit after repeated failed logins",
                         AuthSessionChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/login", null, null));
+        when(checks.checkWeakPassword(any())).thenReturn(
+                new AuthSessionChecks.Result("AUTH-03", "Login accepts a common weak password",
+                        AuthSessionChecks.Verdict.NOT_VULNERABLE, Severity.INFORMATIONAL, "https://app.example.com/login", null, null));
         when(checks.checkLogoutSessionReuse(any(), any())).thenReturn(
                 new AuthSessionChecks.Result("AUTH-12", "Session usable after logout", AuthSessionChecks.Verdict.VULNERABLE,
                         Severity.HIGH, "https://app.example.com/me", "still works after logout", "invalidate server-side"));
@@ -240,7 +243,7 @@ class LogicTestServiceTest {
                 mock(IdorChecks.class), findingRepo);
         var result = svc.runAuthChecks("e1", "t1", "i1", "tess@x.com");
 
-        assertEquals(5, result.checks().size(), "every check result is reported, not just the vulnerable one");
+        assertEquals(6, result.checks().size(), "every check result is reported, not just the vulnerable one");
         assertEquals(1, result.vulnerableCount());
         assertEquals(1, saved.size(), "only the VULNERABLE verdict is stored as a finding");
         assertEquals("Session usable after logout", saved.get(0).getTitle());

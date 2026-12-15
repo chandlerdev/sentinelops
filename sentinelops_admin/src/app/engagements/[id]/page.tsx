@@ -1513,7 +1513,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       <div style={{ marginTop: 4 }}>
                         <Btn small kind="ghost" onClick={() => tryLogin(t, idt.id)}>Test login</Btn>
                         <Btn small kind="ghost" disabled={authChecksBusy === idt.id} onClick={() => runAuthChecks(t, idt.id)}>
-                          {authChecksBusy === idt.id ? "Running…" : "Run auth checks (AUTH-02, 11, 12)"}
+                          {authChecksBusy === idt.id ? "Running…" : "Run auth checks (AUTH-02, 03, 11, 12)"}
                         </Btn>
                         <Btn small kind="ghost" disabled={defaultCredsBusy === idt.id} onClick={() => runDefaultCreds(t, idt.id)}>
                           {defaultCredsBusy === idt.id ? "Checking…" : "Try default credentials (NET-07)"}

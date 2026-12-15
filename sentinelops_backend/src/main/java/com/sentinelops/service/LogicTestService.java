@@ -274,6 +274,7 @@ public class LogicTestService {
         String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(identity.getEncPassword());
         List<AuthSessionChecks.Result> raw = new ArrayList<>();
         raw.add(authChecks.checkLockout(identity, password));
+        raw.add(authChecks.checkWeakPassword(identity));
         raw.add(authChecks.checkLogoutSessionReuse(identity, password));
         raw.addAll(authChecks.checkJwt(identity, password));
         raw.add(authChecks.checkResponseLeak(identity, password));

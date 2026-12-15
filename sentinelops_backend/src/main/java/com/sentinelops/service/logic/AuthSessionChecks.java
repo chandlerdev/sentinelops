@@ -109,6 +109,57 @@ public class AuthSessionChecks {
         return s.length() <= 200 ? s : s.substring(0, 197) + "...";
     }
 
+    /** Small, curated spot-check list of common weak passwords - not an exhaustive breach-list dump. */
+    private static final List<String> COMMON_WEAK_PASSWORDS = List.of(
+            "password", "Password1", "Password1!", "Password123", "password123", "123456", "12345678", "123456789",
+            "1234567890", "qwerty123", "qwerty1234", "letmein1", "letmein123", "admin123", "Admin123!", "welcome1",
+            "Welcome1", "Welcome@123", "welcome123", "changeme", "changeme123", "test1234", "Test1234!", "test123",
+            "iloveyou1", "monkey123", "dragon123", "football1", "baseball1", "trustno1", "abc123456", "abcd1234",
+            "P@ssw0rd", "P@ssw0rd1", "Passw0rd!", "root1234", "toor1234", "default1", "guest1234", "demo1234",
+            "company123", "Company@123", "summer2024", "summer2025", "winter2024", "winter2025", "spring2024",
+            "autumn2024", "january2025", "support123", "service123", "temp1234", "temppass1", "newuser1",
+            "user1234", "Qwerty@123", "Welcome2024", "Welcome2025", "Passw0rd2024", "Passw0rd2025", "123123123",
+            "1q2w3e4r", "zaq12wsx", "qazwsx123", "asdf1234", "asdfgh123", "michael1", "shadow123", "master123",
+            "login1234", "access123", "secure123", "secret123", "mypassword1", "changeit1", "startup123");
+
+    /**
+     * AUTH-03: can the account be logged into with a common weak password, without the tester ever supplying
+     * the real credential? Only ever targets this identity's OWN configured username - never any other
+     * account. Stops immediately at the first lockout/rate-limit signal (reusing {@link #looksLocked}) so
+     * this never grinds through the whole list past a protection control that has already kicked in.
+     */
+    public Result checkWeakPassword(TestIdentity identity) {
+        final String id = "AUTH-03";
+        final String title = "Login accepts a common weak password";
+        if (identity.getLoginUrl() == null || identity.getLoginUrl().isBlank()) {
+            return Result.review(id, title, "No login URL is configured for this identity.");
+        }
+
+        int attempts = 0;
+        for (String candidate : COMMON_WEAK_PASSWORDS) {
+            attempts++;
+            var outcome = login.attempt(identity, candidate);
+            if (outcome.success() && outcome.sessionCaptured()) {
+                return new Result(id, title, Verdict.VULNERABLE, Severity.HIGH, identity.getLoginUrl(),
+                        "This account logged in successfully using a password from a standard list of common weak "
+                                + "passwords (checked " + attempts + " candidate(s); the literal password is not recorded "
+                                + "here). An attacker with no prior knowledge of this account's credentials could guess "
+                                + "their way in using nothing more than a short list of commonly-used passwords.",
+                        "Enforce a password strength/complexity policy, reject passwords that appear on known "
+                                + "common/breached-password lists, and rate-limit or lock the account after repeated "
+                                + "failed logins.");
+            }
+            if (looksLocked(outcome.httpStatus(), outcome.detail())) {
+                return Result.review(id, title, "Stopped after " + attempts + " weak-password guess(es): the login "
+                        + "endpoint returned a lockout/rate-limit-looking response (" + outcome.httpStatus() + " \""
+                        + brief(outcome.detail()) + "\"). A lockout/rate-limit control appears to be in place; the "
+                        + "remaining candidates were not tried so the test identity is not locked out for longer than "
+                        + "necessary. The test identity may be temporarily locked - wait before reusing it.");
+            }
+        }
+        return Result.clean(id, title, identity.getLoginUrl());
+    }
+
     /** AUTH-12: does the session still work after logout? */
     public Result checkLogoutSessionReuse(TestIdentity identity, String password) {
         final String id = "AUTH-12";
