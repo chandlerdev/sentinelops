@@ -49,7 +49,6 @@ class AuthorizationGateServiceTest {
         gate = new AuthorizationGateService(authRepo, targetRepo, new ScopeValidator(props, fake));
 
         target = new Target(TGT, ENG, TargetKind.DOMAIN, "app.example.com", "tester");
-        verify(target, now.plus(Duration.ofDays(10)));
         when(targetRepo.findById(TGT)).thenReturn(Optional.of(target));
 
         auth = new Authorization("a1", ENG, "tester");
@@ -60,12 +59,6 @@ class AuthorizationGateServiceTest {
         auth.setExpiresAt(auth.getWindowEnd());
         auth.setStatus(AuthStatus.SIGNED);
         when(authRepo.findByEngagementIdAndStatus(ENG, AuthStatus.SIGNED)).thenReturn(List.of(auth));
-    }
-
-    private static void verify(Target t, Instant expires) {
-        t.setVerificationStatus(TargetStatus.VERIFIED);
-        t.setVerifiedAt(Instant.now());
-        t.setVerificationExpiresAt(expires);
     }
 
     private AuthorizationGateService.GateResult eval(ScanCategory c) {
@@ -87,21 +80,16 @@ class AuthorizationGateServiceTest {
     }
 
     @Test
-    void unverifiedTargetCannotBeScanned() {
+    void verificationStatusNoLongerAffectsTheGate() {
+        // Domain ownership verification is deliberately not part of this gate - the signed authorization
+        // (obtained out-of-band) is the authorization-of-record. An unverified/never-verified target is
+        // still scannable once a signed authorization covers it.
         target.setVerificationStatus(TargetStatus.UNVERIFIED);
-        var r = eval(ScanCategory.WEB);
-        assertFalse(r.allowed());
-        assertTrue(r.reason().contains("not verified"));
+        assertTrue(eval(ScanCategory.WEB).allowed());
     }
 
     @Test
-    void expiredVerificationCannotBeUsed() {
-        verify(target, now.minus(Duration.ofMinutes(1)));
-        assertFalse(eval(ScanCategory.WEB).allowed());
-    }
-
-    @Test
-    void verificationAloneIsNotPermission() {
+    void noSignedAuthorizationIsDenied() {
         when(authRepo.findByEngagementIdAndStatus(ENG, AuthStatus.SIGNED)).thenReturn(List.of());
         var r = eval(ScanCategory.WEB);
         assertFalse(r.allowed());

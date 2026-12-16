@@ -17,12 +17,16 @@ import java.util.Optional;
  *
  * A gate passes only when ALL of these hold:
  *  1. the target belongs to the engagement;
- *  2. its ownership is verified and the verification has not expired (lab assets: lab allowlist);
- *  3. a SIGNED authorization of the engagement covers the target;
- *  4. that authorization is inside its window, not expired, and permits the requested method;
- *  5. the target is not on the authorization's exclusion list;
- *  6. a FRESH DNS resolution of the target yields only allowed addresses (no private/loopback/
+ *  2. a SIGNED authorization of the engagement covers the target;
+ *  3. that authorization is inside its window, not expired, and permits the requested method;
+ *  4. the target is not on the authorization's exclusion list;
+ *  5. a FRESH DNS resolution of the target yields only allowed addresses (no private/loopback/
  *     metadata/server addresses, except the explicit lab exception).
+ *
+ * <p>Domain ownership verification (DNS TXT / HTTP file challenge) is deliberately NOT part of this
+ * gate: the signed authorization itself (obtained out-of-band, e.g. by email or a client meeting) is
+ * the authorization-of-record, and requiring a separate technical ownership proof on top of it was pure
+ * friction for engagements where that signed authorization already exists.</p>
  */
 @Service
 public class AuthorizationGateService {
@@ -54,11 +58,6 @@ public class AuthorizationGateService {
             return GateResult.deny("Target is not registered in this engagement.", null, List.of());
         }
         Target target = maybe.get();
-
-        if (!target.isOwnershipEstablishedAt(now)) {
-            return GateResult.deny("Target ownership is not verified (or the verification has expired).",
-                    target, List.of());
-        }
 
         List<Authorization> covering = authorizations
                 .findByEngagementIdAndStatus(engagementId, AuthStatus.SIGNED).stream()

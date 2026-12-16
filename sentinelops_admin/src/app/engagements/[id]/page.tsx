@@ -46,8 +46,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "verify" | "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
-  const [challenge, setChallenge] = useState<any>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
   const [gate, setGate] = useState({ category: "WEB", mode: "PASSIVE" });
@@ -115,23 +114,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     e.preventDefault();
     setNotes({});
     if (!vT.check({ value: { label: "Target", value: tForm.value } })) return;
-    const r = await run("register", () => api.registerTarget(id, tForm), "Target registered. It is NOT yet verified or authorized.");
+    const r = await run("register", () => api.registerTarget(id, tForm), "Target registered. It is NOT yet authorized.");
     if (r) setTForm({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   }
 
-  async function startVerify(t: any, method: string) {
-    setPanel({ targetId: t.id, kind: "verify" });
-    const r = await run("panel", () => api.startVerification(id, t.id, method));
-    if (r) setChallenge(r);
-  }
-  async function checkNow(t: any) {
-    const r = await run("panel", () => api.checkVerification(id, t.id));
-    if (r) {
-      setChallenge(r);
-      if (r.status === "VERIFIED") say("panel", { ok: "Ownership verified." });
-      else say("panel", { err: r.detail || "Not verified yet. The record or file was not found." });
-    }
-  }
   async function submitManual(e: React.FormEvent, t: any) {
     e.preventDefault();
     setNotes({});
@@ -221,7 +207,18 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       password: { label: "Password", value: idForm.password },
     })) return;
     const r = await run("panel", () => api.createTestIdentity(id, t.id, idForm), "Test identity saved. The password cannot be shown again.");
-    if (r) { setIdForm({ ...blankIdentity, loginUrl: idForm.loginUrl }); setIdentities(await api.testIdentities(id, t.id)); }
+    if (r) {
+      setIdForm({ ...blankIdentity, loginUrl: idForm.loginUrl });
+      setIdentities(await api.testIdentities(id, t.id));
+      if (runAllPendingAfterIdentity && r.id) {
+        // Came here because a zero-credential crack failed on "Run everything" - jump back and re-run it
+        // now that a sample test identity exists, instead of making the tester click twice.
+        setRunAllPendingAfterIdentity(false);
+        setRunAllIdentityId(r.id);
+        setPanel({ targetId: t.id, kind: "runall" });
+        runAll(t);
+      }
+    }
   }
   async function removeIdentity(t: any, identityId: string) {
     await run("panel", () => api.deleteTestIdentity(id, t.id, identityId), "Test identity removed.");
@@ -554,6 +551,9 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [runAllIdentityId, setRunAllIdentityId] = useState("");
   const [runAllResult, setRunAllResult] = useState<any>(null);
   const [runAllBusy, setRunAllBusy] = useState(false);
+  // Set when the tester is sent to the "Test identities" panel because a zero-credential crack failed, so
+  // that adding an identity there jumps straight back to "Run everything" and re-runs it automatically.
+  const [runAllPendingAfterIdentity, setRunAllPendingAfterIdentity] = useState(false);
   async function openRunAll(t: any) {
     setPanel({ targetId: t.id, kind: "runall" });
     setRunAllResult(null);
@@ -567,6 +567,12 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runAll(id, t.id, runAllIdentityId || undefined);
       setRunAllResult(r);
+      if (r && r.autoCreatedIdentityId) {
+        // The backend cracked a login with no prior credentials and auto-created a test identity from it -
+        // reflect that identity here so a re-run reuses it instead of cracking again.
+        setRunAllIdentityId(r.autoCreatedIdentityId);
+        try { setIdentities(await api.testIdentities(id, t.id)); } catch (e: any) { say("panel", { err: e.message }); }
+      }
       load(); // scans were queued and/or checks may have added confirmed findings
     } catch (e: any) {
       setRunAllResult({ error: e.message });
@@ -1150,36 +1156,27 @@ export default function EngagementDetail({ params }: { params: { id: string } })
             <Stat label="Fixed, awaiting retest" value={dash.summary.awaitingRetest} color={colors.accent} />
             <Stat label="Resolved" value={dash.summary.resolved} color={colors.ok} />
             {canWork && <Stat label="Candidates to review" value={dash.summary.candidates} color={colors.warn} />}
-            <Stat label="Targets verified" value={`${dash.summary.verifiedTargets}/${dash.summary.targets}`} />
           </Grid>
           <div style={{ marginTop: 14 }}><SeverityBars counts={dash.summary.openBySeverity} /></div>
         </Card>
       )}
 
       {/* ---------------- Targets ---------------- */}
-      <Card step={1} title="Targets and ownership verification">
+      <Card step={1} title="Targets">
         <p className="help">
           Register a domain, IP or small range (/24 or smaller). Private, loopback, metadata and server addresses are refused.
-          Registering a target gives <b>no</b> permission to scan it.
+          Registering a target gives <b>no</b> permission to scan it - a signed authorization covering it is still required.
         </p>
         <div className="table-wrap">
           <table style={{ fontSize: 13 }}>
-            <thead><tr><th>Target</th><th>Kind</th><th>Ownership</th><th>Valid until</th><th></th></tr></thead>
+            <thead><tr><th>Target</th><th>Kind</th><th></th></tr></thead>
             <tbody>
               {targets.map((t) => (
                 <tr key={t.id} style={{ borderTop: `1px solid ${colors.border}` }}>
                   <td><b>{t.value}</b>{t.label ? <span style={{ color: colors.muted }}> · {t.label}</span> : null}
                     {t.baseUrl && <div style={{ color: colors.muted, fontSize: 12 }}>{t.baseUrl}</div>}</td>
-                  <td>{t.kind}</td><td><Badge text={t.status} /></td><td>{fmt(t.verificationExpiresAt)}</td>
+                  <td>{t.kind}</td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    {canWork && t.status !== "LAB" && t.kind === "DOMAIN" && (
-                      <>
-                        <Btn small kind={panel?.targetId === t.id && panel?.kind === "verify" && challenge?.method === "DNS_TXT" ? "primary" : "ghost"}
-                             onClick={() => startVerify(t, "DNS_TXT")}>Verify via DNS</Btn>
-                        <Btn small kind={panel?.targetId === t.id && panel?.kind === "verify" && challenge?.method === "HTTP_FILE" ? "primary" : "ghost"}
-                             onClick={() => startVerify(t, "HTTP_FILE")}>Verify via file</Btn>
-                      </>
-                    )}
                     {canDecide(role) && t.kind !== "DOMAIN" && t.status !== "LAB" && (
                       <Btn small kind="ghost" onClick={() => { vM.reset(); setNotes({}); setPanel({ targetId: t.id, kind: "manual" }); }}>Record owner approval</Btn>
                     )}
@@ -1203,7 +1200,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                   </td>
                 </tr>
               ))}
-              {targets.length === 0 && <tr><td colSpan={5}><Empty>No targets yet.</Empty></td></tr>}
+              {targets.length === 0 && <tr><td colSpan={3}><Empty>No targets yet.</Empty></td></tr>}
             </tbody>
           </table>
         </div>
@@ -1221,12 +1218,14 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     <b>Run everything.</b> Queues WEB + API + TLS scans (or NETWORK for an address range) at whatever
                     mode the signed authorization actually allows. Pick a test identity to also include a login test,
                     AUTH-11/12/13 (JWT tamper, logout reuse, sensitive-data-in-response) and the default-credentials
-                    check. OTP, IDOR, id-enumeration, upload and business-logic probes still need their own endpoint
-                    set up first (see the buttons below) — this cannot guess those safely.
+                    check. Leave no identity selected and the engine first tries a zero-credential login crack
+                    (guessing a common username and password against an auto-discovered login endpoint) before
+                    asking for a sample identity. OTP, IDOR, id-enumeration, upload and business-logic probes still
+                    need their own endpoint set up first (see the buttons below) — this cannot guess those safely.
                   </p>
                   <div className="row">
                     <select style={{ width: 220 }} value={runAllIdentityId} onChange={(e) => setRunAllIdentityId(e.target.value)}>
-                      <option value="">No test identity (scans only)</option>
+                      <option value="">No test identity (try a zero-credential crack)</option>
                       {identities.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
                     </select>
                     <Btn small disabled={runAllBusy} onClick={() => runAll(t)}>{runAllBusy ? "Running…" : "Run everything"}</Btn>
@@ -1237,12 +1236,27 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       {runAllResult.error ? (
                         <div style={{ color: colors.bad }}>{runAllResult.error}</div>
                       ) : (
-                        runAllResult.steps.map((s: any, i: number) => (
-                          <div key={i} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 2 }}>
-                            <span style={{ color: s.ok ? colors.ok : colors.bad, fontWeight: 600, minWidth: 40 }}>{s.ok ? "OK" : "—"}</span>
-                            <span><b>{s.step}</b>{s.detail ? ` — ${s.detail}` : ""}</span>
-                          </div>
-                        ))
+                        <>
+                          {runAllResult.autoCreatedIdentityId && (
+                            <p style={{ color: colors.ok, fontWeight: 600, margin: "0 0 8px" }}>
+                              Login cracked automatically — a test identity was created so the checks below could run against it.
+                            </p>
+                          )}
+                          {runAllResult.needsCredentials && (
+                            <div style={{ margin: "0 0 8px" }}>
+                              <p style={{ color: colors.warn, fontWeight: 600, margin: "0 0 6px" }}>
+                                Could not crack the login automatically. Please provide a sample test identity so the rest can be checked.
+                              </p>
+                              <Btn small onClick={() => { setRunAllPendingAfterIdentity(true); openIdentities(t); }}>Add a test identity</Btn>
+                            </div>
+                          )}
+                          {runAllResult.steps.map((s: any, i: number) => (
+                            <div key={i} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 2 }}>
+                              <span style={{ color: s.ok ? colors.ok : colors.bad, fontWeight: 600, minWidth: 40 }}>{s.ok ? "OK" : "—"}</span>
+                              <span><b>{s.step}</b>{s.detail ? ` — ${s.detail}` : ""}</span>
+                            </div>
+                          ))}
+                        </>
                       )}
                     </div>
                   )}
@@ -1420,23 +1434,6 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                       </tbody>
                     </table>
                   )}
-                </div>
-              )}
-              {panel.kind === "verify" && challenge && (
-                <div style={{ fontSize: 13, marginTop: 10 }}>
-                  {challenge.recordName && (
-                    <p>Create a DNS <b>TXT</b> record:<br />
-                      Name: <code>{challenge.recordName}</code><br />
-                      Value: <code>{challenge.recordValue}</code></p>
-                  )}
-                  {challenge.fileUrl && (
-                    <p>Publish a text file at <code>{challenge.fileUrl}</code><br />
-                      containing exactly: <code>{challenge.fileContent}</code></p>
-                  )}
-                  <p style={{ color: colors.muted }}>Token valid until {fmt(challenge.expiresAt)}. Status: <Badge text={challenge.status} />
-                    {challenge.detail ? ` — ${challenge.detail}` : ""}</p>
-                  <Btn small onClick={() => checkNow(t)}>Check now</Btn>
-                  <Btn small kind="ghost" onClick={() => { setPanel(null); setChallenge(null); setNotes({}); }}>Close</Btn>
                 </div>
               )}
               {panel.kind === "manual" && (
@@ -2691,7 +2688,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
               )}
               {role === "ADMIN" && (
                 <Field label="Shared-host exception"
-                       hint="Use ONLY when this real, authorized site happens to resolve to our own server (e.g. shared hosting). Ownership verification is still required; this does not allow any private/loopback/reserved address.">
+                       hint="Use ONLY when this real, authorized site happens to resolve to our own server (e.g. shared hosting). A signed authorization covering it is still required; this does not allow any private/loopback/reserved address.">
                   <input type="checkbox" checked={tForm.sharedHostException}
                          onChange={(e) => setTForm({ ...tForm, sharedHostException: e.target.checked })} /> Allow this target even though it resolves to our server
                 </Field>
@@ -2862,7 +2859,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       {canWork && (
         <Card title="Recurring scans">
           <p className="help">
-            A schedule only asks for a scan on time. Every run still passes the full gate (verified ownership, signed
+            A schedule only asks for a scan on time. Every run still passes the full gate (signed
             authorization, window, method, fresh DNS). After 3 refusals in a row it switches itself off.
           </p>
           {scheds.map((s) => (
