@@ -6,6 +6,7 @@ import com.sentinelops.repository.ScanRunRepository;
 import com.sentinelops.service.logic.AuthBypassChecks;
 import com.sentinelops.service.logic.AuthSessionChecks;
 import com.sentinelops.service.logic.BusinessLogicChecks;
+import com.sentinelops.service.logic.CredentialCrackService;
 import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
@@ -101,6 +102,11 @@ public class LogicTestService {
 
     public record RunResult(String scanRunId, List<CheckView> checks, int vulnerableCount) {}
 
+    /** Result of a zero-credential crack attempt (see {@link #runCredentialCrack}). {@code detail} never
+     *  contains the literal guessed credential - only {@code autoCreatedIdentityId} lets a caller act on it. */
+    public record CrackCheckResult(boolean cracked, boolean bogusCredsAccepted, String autoCreatedIdentityId,
+                                   int attemptsMade, String detail) {}
+
     /** Denies with a reason, or carries the gate's allowed result through to the caller. */
     private record Gate(AuthorizationGateService.GateResult result, String denyReason) {}
 
@@ -134,6 +140,7 @@ public class LogicTestService {
     private final ScanRunRepository scanRuns;
     private final AuditService audit;
     private final AppProperties props;
+    private final CredentialCrackService credentialCrackService;
 
     public LogicTestService(TestIdentityService identityLookup, IdorProbeService idorProbes,
                             IdEnumProbeService idEnumProbes, UploadProbeService uploadProbes,
@@ -148,7 +155,8 @@ public class LogicTestService {
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
                             PrivEscChecks privEscChecks, RegistrationChecks registrationChecks,
                             AuthBypassChecks authBypassChecks, ErrorDisclosureChecks errorDisclosureChecks,
-                            ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props) {
+                            ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props,
+                            CredentialCrackService credentialCrackService) {
         this.identityLookup = identityLookup;
         this.idorProbes = idorProbes;
         this.idEnumProbes = idEnumProbes;
@@ -179,6 +187,7 @@ public class LogicTestService {
         this.scanRuns = scanRuns;
         this.audit = audit;
         this.props = props;
+        this.credentialCrackService = credentialCrackService;
     }
 
     private Gate checkIntrusiveGate(String engagementId, String targetId) {
@@ -292,6 +301,54 @@ public class LogicTestService {
                 "identity=" + identity.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
 
         return new RunResult(run.getId(), raw.stream().map(CheckView::from).toList(), toRecord.size());
+    }
+
+    /**
+     * Zero-credential login crack: no stored test identity is used or required. Discovers a plausible login
+     * endpoint and tries a bounded list of common usernames x common weak passwords against it (see
+     * {@link CredentialCrackService}). On success, auto-creates a {@link TestIdentity} from the cracked
+     * pair so the caller (the "Run all" orchestrator) can immediately cascade into the identity-based
+     * checks. Gated exactly like every other intrusive check here - it sends real login traffic.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public CrackCheckResult runCredentialCrack(String engagementId, String targetId, String actor) {
+        Target target = identityLookup.target(engagementId, targetId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.credential_crack", "Target", targetId, "denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        var crack = credentialCrackService.attempt(target);
+        if (!crack.cracked()) {
+            audit.record(actor, "logic.credential_crack", "Target", targetId,
+                    "no login cracked, attempts=" + crack.attemptsMade());
+            return new CrackCheckResult(false, false, null, crack.attemptsMade(), crack.detail());
+        }
+
+        var identity = identityLookup.create(engagementId, targetId, "Auto-cracked (" + java.time.LocalDate.now() + ")",
+                crack.discoveredLoginUrl(), crack.usernameField(), crack.passwordField(), crack.crackedUsername(),
+                crack.crackedPasswordForPersistOnly(), null, SessionType.HEADER_BEARER, null, null, null, actor);
+
+        NormalizedFinding finding = crack.bogusCredsAccepted()
+                ? new NormalizedFinding("acc-crack-bogus", "Login accepts arbitrary / made-up credentials",
+                    Severity.CRITICAL, crack.discoveredLoginUrl(), crack.detail(),
+                    "Reject any login attempt whose credentials do not match a real account; never return a 2xx "
+                            + "response (or a session/token) for an unknown username or a wrong password.", null)
+                : new NormalizedFinding("acc-crack-weak", "Login crackable with no prior knowledge (username and password both guessed)",
+                    Severity.CRITICAL, crack.discoveredLoginUrl(), crack.detail(),
+                    "Enforce account lockout/rate-limiting on the login endpoint, reject common/breached passwords, "
+                            + "and avoid predictable default/admin-style usernames so credentials cannot be guessed "
+                            + "from a short, well-known list with no prior reconnaissance.", null);
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(),
+                "credential-crack", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "credential-crack", ScanMode.ACTIVE, List.of(finding), actor, "logic.credential_crack",
+                "cracked a login, identity=" + identity.id() + " attempts=" + crack.attemptsMade());
+
+        return new CrackCheckResult(true, crack.bogusCredsAccepted(), identity.id(), crack.attemptsMade(), crack.detail());
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")

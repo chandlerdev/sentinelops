@@ -10,6 +10,8 @@ import java.util.Optional;
 public interface FindingRepository extends JpaRepository<Finding, String> {
     List<Finding> findByEngagementId(String engagementId);
 
+    List<Finding> findByTargetId(String targetId);
+
     Optional<Finding> findFirstByEngagementIdAndFingerprint(String engagementId, String fingerprint);
 
     List<Finding> findByTargetIdAndToolAndStatus(String targetId, String tool, FindingStatus status);

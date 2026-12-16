@@ -51,7 +51,8 @@ public class AuthSessionChecks {
 
     private static final int LOCKOUT_PROBE_ATTEMPTS = 8;
 
-    private static boolean looksLocked(int status, String detail) {
+    /** Package-private: also reused by {@link CredentialCrackService} to stop a zero-credential crack early. */
+    static boolean looksLocked(int status, String detail) {
         if (status == 429) return true;
         String d = detail == null ? "" : detail.toLowerCase(java.util.Locale.ROOT);
         return d.contains("lock") || d.contains("too many") || d.contains("rate limit") || d.contains("try again later");
@@ -109,8 +110,9 @@ public class AuthSessionChecks {
         return s.length() <= 200 ? s : s.substring(0, 197) + "...";
     }
 
-    /** Small, curated spot-check list of common weak passwords - not an exhaustive breach-list dump. */
-    private static final List<String> COMMON_WEAK_PASSWORDS = List.of(
+    /** Small, curated spot-check list of common weak passwords - not an exhaustive breach-list dump.
+     *  Package-private: also reused by {@link CredentialCrackService} for zero-credential cracking. */
+    static final List<String> COMMON_WEAK_PASSWORDS = List.of(
             "password", "Password1", "Password1!", "Password123", "password123", "123456", "12345678", "123456789",
             "1234567890", "qwerty123", "qwerty1234", "letmein1", "letmein123", "admin123", "Admin123!", "welcome1",
             "Welcome1", "Welcome@123", "welcome123", "changeme", "changeme123", "test1234", "Test1234!", "test123",

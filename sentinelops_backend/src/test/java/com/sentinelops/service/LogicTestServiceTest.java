@@ -5,6 +5,7 @@ import com.sentinelops.entity.*;
 import com.sentinelops.repository.*;
 import com.sentinelops.service.logic.AuthSessionChecks;
 import com.sentinelops.service.logic.BusinessLogicChecks;
+import com.sentinelops.service.logic.CredentialCrackService;
 import com.sentinelops.service.logic.DefaultCredentialChecks;
 import com.sentinelops.service.logic.DependencyChecks;
 import com.sentinelops.service.logic.DnsHygieneChecks;
@@ -128,7 +129,8 @@ class LogicTestServiceTest {
                 dependencyChecks, mock(com.sentinelops.service.logic.PrivEscChecks.class),
                 mock(com.sentinelops.service.logic.RegistrationChecks.class),
                 mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
-                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p);
+                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p,
+                mock(CredentialCrackService.class));
     }
 
     private static AuthorizationGateService.GateResult allowed(Authorization a, Target t) {
