@@ -26,6 +26,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const { ready, role } = useSession();
   const [engagement, setEngagement] = useState<any>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [stepTab, setStepTab] = useState(1);
   const [targets, setTargets] = useState<any[]>([]);
   const [auths, setAuths] = useState<any[]>([]);
   const [findings, setFindings] = useState<any[]>([]);
@@ -1162,7 +1163,18 @@ export default function EngagementDetail({ params }: { params: { id: string } })
         </Card>
       )}
 
+      <div className="step-tabs">
+        {([{ n: 1, label: "Targets" }, { n: 2, label: "Written authorizations" },
+          ...(canWork ? [{ n: 3, label: "Start a scan" }] : [])] as { n: number; label: string }[]).map((s) => (
+          <button key={s.n} type="button" onClick={() => setStepTab(s.n)}
+                  className={`step-tab${stepTab === s.n ? " active" : ""}`}>
+            <span className="step">{s.n}</span> {s.label}
+          </button>
+        ))}
+      </div>
+
       {/* ---------------- Targets ---------------- */}
+      {stepTab === 1 && (
       <Card step={1} title="Targets">
         <p className="help">
           Register a domain, IP or small range (/24 or smaller). Private, loopback, metadata and server addresses are refused.
@@ -2713,8 +2725,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </form>
         )}
       </Card>
+      )}
 
       {/* ---------------- Authorizations ---------------- */}
+      {stepTab === 2 && (
       <Card step={2} title="Written authorizations">
         <p className="help">
           Ownership proof is not permission. A scan needs a signed authorization covering the target, the method and the time window.
@@ -2798,9 +2812,10 @@ export default function EngagementDetail({ params }: { params: { id: string } })
           </form>
         )}
       </Card>
+      )}
 
       {/* ---------------- Scan ---------------- */}
-      {canWork && (
+      {canWork && stepTab === 3 && (
         <Card step={3} title="Start a scan">
           <p className="help">
             The gate must pass first. A permitted request is queued (one run per tool) and the background worker runs each tool in
