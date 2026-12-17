@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { api, getRole, getToken, Role } from "@/lib/api";
 
@@ -49,30 +50,54 @@ export function Btn({ children, onClick, kind = "primary", disabled, type = "but
  */
 export function Menu({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const btnWrap = useRef<HTMLDivElement>(null);
+  const dropdown = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
     function onClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (btnWrap.current?.contains(target)) return;
+      if (dropdown.current?.contains(target)) return;
+      setOpen(false);
     }
+    function onScrollOrResize() { setOpen(false); }
     document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
   }, [open]);
+
+  function toggle() {
+    if (!open && btnWrap.current) {
+      const r = btnWrap.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 4, right: window.innerWidth - r.right });
+    }
+    setOpen((o) => !o);
+  }
+
   return (
-    <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
-      <Btn small kind="ghost" onClick={() => setOpen((o) => !o)}>{label} ▾</Btn>
-      {open && (
+    <div ref={btnWrap} style={{ position: "relative", display: "inline-block" }}>
+      <Btn small kind="ghost" onClick={toggle}>{label} ▾</Btn>
+      {open && pos && createPortal(
         <div
+          ref={dropdown}
           onClick={() => setOpen(false)}
           style={{
-            position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 20, minWidth: 210,
+            position: "fixed", top: pos.top, right: pos.right, marginTop: 0, zIndex: 1000, minWidth: 210,
             background: colors.panel, border: `1px solid ${colors.border}`, borderRadius: 8,
             boxShadow: "0 6px 18px rgba(0,0,0,.18)", padding: 6, display: "flex", flexDirection: "column", gap: 2,
             textAlign: "left",
           }}
         >
           {children}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
