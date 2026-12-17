@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, getRole, getToken, Role } from "@/lib/api";
 
@@ -38,6 +38,58 @@ export function Btn({ children, onClick, kind = "primary", disabled, type = "but
 }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled} className={`btn ${kind}${small ? " small" : ""}`}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * A small dropdown button that groups several related actions under one label (e.g. "Access control")
+ * instead of a long flat row of buttons. Closes on an outside click or after an item is picked.
+ */
+export function Menu({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function onClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
+      <Btn small kind="ghost" onClick={() => setOpen((o) => !o)}>{label} ▾</Btn>
+      {open && (
+        <div
+          onClick={() => setOpen(false)}
+          style={{
+            position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 20, minWidth: 210,
+            background: colors.panel, border: `1px solid ${colors.border}`, borderRadius: 8,
+            boxShadow: "0 6px 18px rgba(0,0,0,.18)", padding: 6, display: "flex", flexDirection: "column", gap: 2,
+            textAlign: "left",
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One row inside a {@link Menu}. */
+export function MenuItem({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="menu-item"
+      style={{
+        display: "block", width: "100%", textAlign: "left", padding: "7px 10px", border: "none",
+        background: "transparent", cursor: "pointer", borderRadius: 6, fontSize: 13, color: colors.text,
+      }}
+    >
       {children}
     </button>
   );

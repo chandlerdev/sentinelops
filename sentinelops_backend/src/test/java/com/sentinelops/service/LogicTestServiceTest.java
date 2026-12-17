@@ -31,8 +31,10 @@ import static org.mockito.Mockito.*;
 
 /**
  * Both logic checks (Phase 1 auth/session, Phase 2 IDOR) need the normal gate PLUS allowActive PLUS
- * allowAuthenticated PLUS the global active-scanning switch, because they send intrusive traffic. Only a
- * VULNERABLE verdict becomes a Finding; a clean or inconclusive check never does.
+ * allowAuthenticated PLUS the global active-scanning switch, because they send intrusive traffic. Every
+ * verdict - VULNERABLE, NOT_VULNERABLE and NEEDS_MANUAL_REVIEW alike - becomes a Finding, so a tester can
+ * see and confirm/reject it; only {@code vulnerableCount} (and the UI copy it drives) is restricted to
+ * the VULNERABLE verdict.
  */
 class LogicTestServiceTest {
 
@@ -205,7 +207,7 @@ class LogicTestServiceTest {
     }
 
     @Test
-    void authChecksWhenPermittedOnlyVulnerableVerdictsBecomeFindings() {
+    void authChecksWhenPermittedEveryVerdictBecomesAFinding() {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         TestIdentity identity = identityWith(new SecretBox(KEY), "i1", "User A");
         Authorization auth = mock(Authorization.class);
@@ -247,10 +249,13 @@ class LogicTestServiceTest {
 
         assertEquals(6, result.checks().size(), "every check result is reported, not just the vulnerable one");
         assertEquals(1, result.vulnerableCount());
-        assertEquals(1, saved.size(), "only the VULNERABLE verdict is stored as a finding");
-        assertEquals("Session usable after logout", saved.get(0).getTitle());
-        assertEquals(Severity.HIGH, saved.get(0).getSeverity());
-        assertFalse(saved.get(0).isValidated(), "scanner/logic output is a candidate until a tester confirms it");
+        assertEquals(6, saved.size(), "every verdict - vulnerable, not-vulnerable and needs-manual-review - is stored as a finding");
+        Finding vulnerable = saved.get(2);
+        assertEquals("Session usable after logout", vulnerable.getTitle());
+        assertEquals(Severity.HIGH, vulnerable.getSeverity());
+        assertFalse(vulnerable.isValidated(), "scanner/logic output is a candidate until a tester confirms it");
+        assertEquals(4, saved.stream().filter(f -> f.getTitle().startsWith("[Not vulnerable")).count());
+        assertEquals(1, saved.stream().filter(f -> f.getTitle().startsWith("[Needs manual review]")).count());
     }
 
     // ---------------- Phase 2: IDOR checks ----------------
@@ -281,7 +286,7 @@ class LogicTestServiceTest {
     }
 
     @Test
-    void idorCheckWhenPermittedOnlyVulnerableCrossAccessBecomesAFinding() {
+    void idorCheckWhenPermittedEveryVerdictBecomesAFinding() {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var box = new SecretBox(KEY);
         TestIdentity a = identityWith(box, "ia", "User A"), b = identityWith(box, "ib", "User B");
@@ -313,10 +318,12 @@ class LogicTestServiceTest {
 
         assertEquals(2, result.checks().size());
         assertEquals(1, result.vulnerableCount());
-        assertEquals(1, saved.size());
+        assertEquals(2, saved.size(), "every verdict is stored as a finding");
         assertEquals("User B can read User A's resource (IDOR)", saved.get(0).getTitle());
         assertEquals(Severity.HIGH, saved.get(0).getSeverity());
         assertFalse(saved.get(0).isValidated());
+        assertTrue(saved.get(1).getTitle().startsWith("[Not vulnerable"));
+        assertEquals(Severity.INFORMATIONAL, saved.get(1).getSeverity());
     }
 
     // ---------------- Phase 3: upload checks ----------------
@@ -344,7 +351,7 @@ class LogicTestServiceTest {
     }
 
     @Test
-    void uploadCheckWhenPermittedOnlyVulnerableVerdictsBecomeFindings() {
+    void uploadCheckWhenPermittedEveryVerdictBecomesAFinding() {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var uploadRepo = mock(UploadProbeRepository.class);
         when(uploadRepo.findById("u1")).thenReturn(Optional.of(uploadProbe(null))); // anonymous probe
@@ -379,9 +386,11 @@ class LogicTestServiceTest {
 
         assertEquals(3, result.checks().size());
         assertEquals(1, result.vulnerableCount());
-        assertEquals(1, saved.size());
+        assertEquals(3, saved.size(), "every verdict is stored as a finding");
         assertEquals("Dangerous extension accepted on upload", saved.get(0).getTitle());
         assertEquals(Severity.HIGH, saved.get(0).getSeverity());
+        assertTrue(saved.get(1).getTitle().startsWith("[Not vulnerable"));
+        assertTrue(saved.get(2).getTitle().startsWith("[Not vulnerable"));
     }
 
     @Test
@@ -442,7 +451,7 @@ class LogicTestServiceTest {
     }
 
     @Test
-    void businessCheckWhenPermittedOnlyVulnerableVerdictsBecomeFindings() {
+    void businessCheckWhenPermittedEveryVerdictBecomesAFinding() {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var businessRepo = mock(BusinessLogicProbeRepository.class);
         when(businessRepo.findById("b1")).thenReturn(Optional.of(businessProbe(null)));
@@ -477,10 +486,12 @@ class LogicTestServiceTest {
 
         assertEquals(3, result.checks().size());
         assertEquals(1, result.vulnerableCount());
-        assertEquals(1, saved.size());
+        assertEquals(3, saved.size(), "every verdict is stored as a finding");
         assertEquals("Tampered parameter accepted", saved.get(0).getTitle());
         assertEquals(Severity.HIGH, saved.get(0).getSeverity());
         assertFalse(saved.get(0).isValidated());
+        assertTrue(saved.get(1).getTitle().startsWith("[Not vulnerable"));
+        assertTrue(saved.get(2).getTitle().startsWith("[Needs manual review]"));
     }
 
     // ---------------- Phase 5: DNS hygiene (passive - no triple gate) ----------------
@@ -528,8 +539,9 @@ class LogicTestServiceTest {
 
         assertEquals(2, result.checks().size());
         assertEquals(1, result.vulnerableCount());
-        assertEquals(1, saved.size());
+        assertEquals(2, saved.size(), "every verdict is stored as a finding");
         assertEquals("SPF record missing or overly permissive", saved.get(0).getTitle());
+        assertTrue(saved.get(1).getTitle().startsWith("[Not vulnerable"));
     }
 
     @Test

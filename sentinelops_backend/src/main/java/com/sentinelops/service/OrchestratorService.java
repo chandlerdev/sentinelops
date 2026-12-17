@@ -4,6 +4,7 @@ import com.sentinelops.entity.ScanCategory;
 import com.sentinelops.entity.ScanMode;
 import com.sentinelops.entity.Target;
 import com.sentinelops.entity.TargetKind;
+import com.sentinelops.util.UrlTemplates;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 
@@ -11,6 +12,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * "Run everything" button: chains the pieces that are safe to run fully automatically from just a target
@@ -23,6 +26,12 @@ import java.util.Map;
  * AND password against a discovered login endpoint, no prior credentials of any kind. A successful crack
  * auto-creates a test identity and cascades into the same identity-based steps below; a failed one sets
  * {@link Summary#needsCredentials()} so the caller can prompt the tester for a sample identity instead.</p>
+ * <p>Finally it runs the "safe tier" of checks that need no probe a tester configured by hand (see
+ * {@link #runAutoDiscoveredChecks}): DNS hygiene always, and - only from what a separate "Browser recon"
+ * crawl has already observed in real traffic - no-session auth-bypass and IDOR cross-account checks.
+ * Business-logic, registration, upload, privilege-escalation and OTP checks are deliberately NOT attempted
+ * here: each needs a human judgment call recon traffic shape alone cannot make safely, so they stay manual
+ * panels rather than risk polluting the report with a wrong guess.</p>
  */
 @Service
 public class OrchestratorService {
@@ -33,14 +42,27 @@ public class OrchestratorService {
      *  caller (frontend) should then prompt for sample test credentials and re-run. */
     public record Summary(List<StepResult> steps, boolean needsCredentials, String autoCreatedIdentityId) {}
 
+    /** Sampling caps on the auto-discovered checks below - this sends real traffic to the live target, so
+     *  "run everything" must never turn into an unbounded crawl-and-blast of every endpoint ever seen. */
+    private static final int MAX_AUTO_AUTH_BYPASS = 8;
+    private static final int MAX_AUTO_IDOR = 5;
+
     private final TestIdentityService identityLookup;
     private final ScanService scans;
     private final LogicTestService logic;
+    private final EndpointInventoryService inventory;
+    private final AuthBypassProbeService authBypassProbes;
+    private final IdorProbeService idorProbes;
 
-    public OrchestratorService(TestIdentityService identityLookup, ScanService scans, LogicTestService logic) {
+    public OrchestratorService(TestIdentityService identityLookup, ScanService scans, LogicTestService logic,
+                               EndpointInventoryService inventory, AuthBypassProbeService authBypassProbes,
+                               IdorProbeService idorProbes) {
         this.identityLookup = identityLookup;
         this.scans = scans;
         this.logic = logic;
+        this.inventory = inventory;
+        this.authBypassProbes = authBypassProbes;
+        this.idorProbes = idorProbes;
     }
 
     // Deliberately NOT @Transactional: each step below (scan enqueue, login test, auth checks) manages its
@@ -107,7 +129,194 @@ public class OrchestratorService {
             }
         }
 
+        runAutoDiscoveredChecks(engagementId, targetId, target, actor, steps);
+
         return new Summary(steps, needsCredentials, autoCreatedIdentityId);
+    }
+
+    /**
+     * The "safe tier" of checks that need no probe the tester configured by hand: DNS hygiene (needs
+     * nothing at all) and, from whatever the API inventory already holds (built by a separate "Browser
+     * recon" crawl - this never triggers one itself), no-session auth-bypass and IDOR cross-account checks.
+     * Both only ever use URLs/ids this platform has itself OBSERVED in real traffic - never a guessed one -
+     * so a probe auto-created here is exactly as trustworthy as one a tester built by hand from the same
+     * Inventory row. Deliberately NOT attempted here: business-logic, registration, upload, privilege-
+     * escalation and OTP checks, which all need a human judgment call (which endpoint IS the checkout? which
+     * one SHOULD be admin-only?) that guessing from traffic shape alone would get wrong often enough to
+     * pollute the report - those stay manual panels, one click away from the Inventory where it applies.
+     */
+    private void runAutoDiscoveredChecks(String engagementId, String targetId, Target target, String actor,
+                                         List<StepResult> steps) {
+        if (target.getKind() == TargetKind.DOMAIN) {
+            try {
+                var dns = logic.runDnsHygieneCheck(engagementId, targetId, actor);
+                steps.add(new StepResult("DNS hygiene (NET-09)", true,
+                        dns.vulnerableCount() + " confirmed finding(s) out of " + dns.checks().size() + " check(s)"));
+            } catch (Exception ex) {
+                steps.add(new StepResult("DNS hygiene (NET-09)", false, ex.getMessage()));
+            }
+        }
+
+        if (target.getKind() == TargetKind.CIDR) return; // the rest needs a crawlable web endpoint inventory
+
+        List<EndpointInventoryService.View> inv;
+        try {
+            inv = inventory.list(engagementId, targetId);
+        } catch (Exception ex) {
+            steps.add(new StepResult("Auto-discovered endpoint checks", false,
+                    "Could not read the API inventory: " + ex.getMessage()));
+            return;
+        }
+        if (inv.isEmpty()) {
+            steps.add(new StepResult("Auto-discovered endpoint checks (IDOR / no-session bypass)", false,
+                    "Skipped: no recon crawl has discovered any endpoints for this target yet. Run \"Browser recon\" "
+                            + "first, then \"Run everything\" again to pick these up."));
+            return;
+        }
+
+        runAutoAuthBypass(engagementId, targetId, inv, actor, steps);
+        runAutoIdorPairs(engagementId, targetId, inv, actor, steps);
+    }
+
+    /** ACC-09 against every distinct-shaped, authenticated-looking endpoint the inventory holds (capped),
+     *  reusing an already-auto-created probe on a later run instead of piling up duplicates. */
+    private void runAutoAuthBypass(String engagementId, String targetId, List<EndpointInventoryService.View> inv,
+                                   String actor, List<StepResult> steps) {
+        Map<String, EndpointInventoryService.View> candidates = new LinkedHashMap<>();
+        for (var e : inv) {
+            if (!e.authIndicator()) continue;
+            candidates.putIfAbsent(e.method() + " " + shapeKey(e), e);
+        }
+        if (candidates.isEmpty()) {
+            steps.add(new StepResult("No-session auth-bypass checks (ACC-09, auto)", false,
+                    "Skipped: no authenticated-looking endpoint has been discovered yet."));
+            return;
+        }
+
+        Map<String, String> existingByUrl;
+        try {
+            existingByUrl = authBypassProbes.list(engagementId, targetId).stream()
+                    .collect(Collectors.toMap(p -> p.method() + " " + p.url(), AuthBypassProbeService.View::id, (a, b) -> a));
+        } catch (Exception ex) {
+            existingByUrl = Map.of();
+        }
+
+        int ran = 0, vulnerable = 0, total = 0;
+        for (var e : candidates.values()) {
+            if (ran >= MAX_AUTO_AUTH_BYPASS) break;
+            String sig = e.method() + " " + e.url();
+            try {
+                String probeId = existingByUrl.get(sig);
+                if (probeId == null) {
+                    var created = authBypassProbes.create(engagementId, targetId,
+                            uniqueLabel("Auto no-session", ran), e.method(), e.url(), null, actor);
+                    probeId = created.id();
+                }
+                var r = logic.runAuthBypassCheck(engagementId, targetId, probeId, actor);
+                total += r.checks().size();
+                vulnerable += r.vulnerableCount();
+                ran++;
+            } catch (Exception ex) {
+                steps.add(new StepResult("No-session auth-bypass check: " + sig, false, ex.getMessage()));
+            }
+        }
+        if (ran > 0) {
+            steps.add(new StepResult("No-session auth-bypass checks (ACC-09, auto, " + ran + " endpoint(s) sampled)", true,
+                    vulnerable + " confirmed finding(s) out of " + total + " check(s)"));
+        }
+    }
+
+    /** ACC-01/05 for every URL shape the inventory has observed under at least TWO distinct identities -
+     *  each one's own id, exactly as it was really seen in traffic, never a guess at the other's id. A
+     *  shape only one identity has ever touched is skipped rather than invented. */
+    private void runAutoIdorPairs(String engagementId, String targetId, List<EndpointInventoryService.View> inv,
+                                  String actor, List<StepResult> steps) {
+        Map<String, List<EndpointInventoryService.View>> byTemplate = new LinkedHashMap<>();
+        for (var e : inv) {
+            if (!"GET".equals(e.method()) || !e.resourceBased() || e.ownerIdentityId() == null) continue;
+            String id = extractIdSegment(e.pathParams());
+            String template = id == null ? null : UrlTemplates.buildIdTemplate(e.url(), id);
+            if (template != null) byTemplate.computeIfAbsent(template, k -> new ArrayList<>()).add(e);
+        }
+
+        Map<String, String> existingByPair;
+        try {
+            existingByPair = idorProbes.list(engagementId, targetId).stream()
+                    .collect(Collectors.toMap(p -> p.urlTemplate() + "|" + p.identityAId() + "|" + p.identityBId(),
+                            IdorProbeService.View::id, (a, b) -> a));
+        } catch (Exception ex) {
+            existingByPair = Map.of();
+        }
+
+        int ran = 0, vulnerable = 0, total = 0;
+        boolean hadResourceBasedGet = false;
+        for (var entry : byTemplate.entrySet()) {
+            hadResourceBasedGet = true;
+            if (ran >= MAX_AUTO_IDOR) break;
+            EndpointInventoryService.View a = null, b = null;
+            for (var e : entry.getValue()) {
+                if (a == null) a = e;
+                else if (!e.ownerIdentityId().equals(a.ownerIdentityId())) { b = e; break; }
+            }
+            if (a == null || b == null) continue; // only one identity has ever touched this shape
+
+            String template = entry.getKey();
+            String idA = extractIdSegment(a.pathParams());
+            String idB = extractIdSegment(b.pathParams());
+            String pairKey = template + "|" + a.ownerIdentityId() + "|" + b.ownerIdentityId();
+            try {
+                String probeId = existingByPair.get(pairKey);
+                if (probeId == null) {
+                    var created = idorProbes.create(engagementId, targetId, uniqueLabel("Auto IDOR", ran), template,
+                            "GET", null, a.ownerIdentityId(), idA, b.ownerIdentityId(), idB, actor);
+                    probeId = created.id();
+                }
+                var r = logic.runIdorCheck(engagementId, targetId, probeId, actor);
+                total += r.checks().size();
+                vulnerable += r.vulnerableCount();
+                ran++;
+            } catch (Exception ex) {
+                steps.add(new StepResult("IDOR auto-pair check: " + template, false, ex.getMessage()));
+            }
+        }
+        if (ran > 0) {
+            steps.add(new StepResult("IDOR cross-account checks (ACC-01/05, auto, " + ran + " endpoint shape(s))", true,
+                    vulnerable + " confirmed finding(s) out of " + total + " check(s)"));
+        } else if (hadResourceBasedGet) {
+            steps.add(new StepResult("IDOR cross-account checks (ACC-01/05, auto)", false,
+                    "Skipped: only one test identity's crawl has ever touched each resource-shaped endpoint. Run an "
+                            + "authenticated recon crawl with a SECOND test identity to auto-pair an IDOR check next time, "
+                            + "or use \"Suggest IDOR probe\" in the Inventory panel to configure one by hand."));
+        }
+    }
+
+    private static String shapeKey(EndpointInventoryService.View e) {
+        if (e.resourceBased()) {
+            String id = extractIdSegment(e.pathParams());
+            String template = id == null ? null : UrlTemplates.buildIdTemplate(e.url(), id);
+            if (template != null) return template;
+        }
+        return e.url();
+    }
+
+    private static String extractIdSegment(String pathParams) {
+        if (pathParams == null) return null; // stored as "id=<value>" by EndpointClassifier
+        int eq = pathParams.indexOf('=');
+        return eq < 0 ? null : pathParams.substring(eq + 1).trim();
+    }
+
+    private static final Set<Character> LABEL_SAFE = Set.of('-', '_', '.', ' ');
+
+    /** A short, regex-valid, human-readable probe label; the trailing counter is enough to avoid a label
+     *  CLASH within one run (probes don't need a globally unique label, just a valid one). */
+    private static String uniqueLabel(String prefix, int counter) {
+        String suffix = " " + java.time.LocalDate.now() + " #" + (counter + 1);
+        String label = prefix + suffix;
+        StringBuilder safe = new StringBuilder();
+        for (char c : label.toCharArray()) {
+            if (Character.isLetterOrDigit(c) || LABEL_SAFE.contains(c)) safe.append(c);
+        }
+        return safe.length() > 64 ? safe.substring(0, 64) : safe.toString();
     }
 
     private void runIdentitySteps(String engagementId, String targetId, String identityId, String actor,

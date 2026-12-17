@@ -39,8 +39,9 @@ import java.util.UUID;
  * tokens, a real logout call, cross-account requests): the normal gate must allow WEB testing, AND the
  * signed authorization must allow both ACTIVE and authenticated testing, AND the admin's global
  * active-scanning switch must be on — the same conditions {@link ScanService#resolveMode} requires before
- * a real ACTIVE scan ever runs. Only confirmed-vulnerable results become Findings; "not vulnerable" and
- * "needs manual review" are returned to the caller but never stored as a finding.
+ * a real ACTIVE scan ever runs. Every result - VULNERABLE, NOT_VULNERABLE and NEEDS_MANUAL_REVIEW alike -
+ * is stored as a Finding (see {@link #verdictRuleId}) so a tester can see, confirm or reject it and, once
+ * confirmed, have it appear in a report as evidence the check was actually run.
  */
 @Service
 public class LogicTestService {
@@ -213,12 +214,57 @@ public class LogicTestService {
 
     private void finishRun(ScanRun run, Target target, String tool, ScanMode mode, List<NormalizedFinding> toRecord,
                            String actor, String auditAction, String auditDetail) {
+        scanRuns.save(run); // the finding's scan_run_id FK needs a real row to point at before ingest() runs
         int added = scanExecutor.ingest(run, target, tool, mode, toRecord);
         run.setFindingCount(toRecord.size());
         run.setStatus(ScanStatus.COMPLETED);
         run.setEndedAt(Instant.now());
         scanRuns.save(run);
         audit.record(actor, auditAction, "Target", target.getId(), auditDetail + " new=" + added);
+    }
+
+    /**
+     * Every check result - VULNERABLE, NOT_VULNERABLE and NEEDS_MANUAL_REVIEW alike - is recorded as a
+     * Finding so a tester can see and confirm/reject it, and so a confirmed "not vulnerable"/"needs review"
+     * result can be included in a report as evidence the check was actually run. A verdict suffix is added
+     * to the ruleId for the non-vulnerable cases (never for VULNERABLE, to keep existing fingerprints
+     * stable) so that if a later run finds the SAME check newly vulnerable, it is fingerprinted as a brand
+     * new Finding rather than silently folding into - and being hidden behind - a stale "not vulnerable"
+     * record for the same checkId/location.
+     */
+    private static String verdictRuleId(String prefix, String checkId, Enum<?> verdict) {
+        String id = prefix + checkId.toLowerCase();
+        return "VULNERABLE".equals(verdict.name()) ? id : id + "-" + verdict.name().toLowerCase();
+    }
+
+    private static String verdictTitle(Enum<?> verdict, String title) {
+        return switch (verdict.name()) {
+            case "NEEDS_MANUAL_REVIEW" -> "[Needs manual review] " + title;
+            case "NOT_VULNERABLE" -> "[Not vulnerable - tested] " + title;
+            default -> title;
+        };
+    }
+
+    private static String verdictDescription(Enum<?> verdict, String description) {
+        if (description != null) return description;
+        return switch (verdict.name()) {
+            case "NOT_VULNERABLE" -> "This check ran and found no evidence of the issue.";
+            case "NEEDS_MANUAL_REVIEW" -> "Automated testing could not confirm this either way; a tester must review it manually.";
+            default -> null;
+        };
+    }
+
+    private static String verdictRemediation(Enum<?> verdict, String remediation) {
+        if (remediation != null) return remediation;
+        return switch (verdict.name()) {
+            case "NOT_VULNERABLE" -> "No action needed.";
+            case "NEEDS_MANUAL_REVIEW" -> "Have a tester manually verify this before it is treated as a confirmed finding.";
+            default -> null;
+        };
+    }
+
+    private static String verdictLocation(String label, String location) {
+        return location == null ? label : label + " @ " + location;
     }
 
     /**
@@ -241,19 +287,18 @@ public class LogicTestService {
         List<OtpChecks.Result> raw = otpChecks.checkAll(p.getSendOtpUrl(), p.getSendOtpMethod(), p.getSendOtpBodyTemplate(),
                 p.getVerifyOtpUrl(), p.getVerifyOtpMethod(), p.getVerifyOtpBodyTemplate(), p.getExpiryWaitSeconds());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == OtpChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("otp-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("otp-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == OtpChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "otp-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "otp-logic", ScanMode.ACTIVE, toRecord, actor, "logic.otp_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromOtp).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromOtp).toList(), (int) vulnerableCount);
     }
 
     /** DNS checks reach no application endpoint at all, so they run under the plain (non-intrusive) gate. */
@@ -288,19 +333,18 @@ public class LogicTestService {
         raw.addAll(authChecks.checkJwt(identity, password));
         raw.add(authChecks.checkResponseLeak(identity, password));
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == AuthSessionChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("auth-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        identity.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("auth-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(identity.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == AuthSessionChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "auth-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "auth-logic", ScanMode.ACTIVE, toRecord, actor, "logic.auth_checks",
-                "identity=" + identity.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "identity=" + identity.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::from).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::from).toList(), (int) vulnerableCount);
     }
 
     /**
@@ -371,19 +415,18 @@ public class LogicTestService {
         List<IdorChecks.Result> raw = idorChecks.checkCrossAccess(a, pwA, p.getResourceIdA(), b, pwB, p.getResourceIdB(),
                 p.getUrlTemplate(), p.getMethod(), p.getBodyTemplate());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == IdorChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("idor-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("idor-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == IdorChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "idor-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "idor-logic", ScanMode.ACTIVE, toRecord, actor, "logic.idor_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdor).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdor).toList(), (int) vulnerableCount);
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
@@ -404,17 +447,16 @@ public class LogicTestService {
         IdEnumChecks.Result r = idEnumChecks.checkSequentialIds(identity, pw, p.getIdPath(), p.getUrlTemplate(), p.getIdRange());
         List<IdEnumChecks.Result> raw = List.of(r);
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        if (r.verdict() == IdEnumChecks.Verdict.VULNERABLE) {
-            toRecord.add(new NormalizedFinding("idenum-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                    p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-        }
+        List<NormalizedFinding> toRecord = List.of(new NormalizedFinding(verdictRuleId("idenum-", r.checkId(), r.verdict()),
+                verdictTitle(r.verdict(), r.title()), r.severity(), verdictLocation(p.getLabel(), r.location()),
+                verdictDescription(r.verdict(), r.description()), verdictRemediation(r.verdict(), r.remediation()), null));
+        int vulnerableCount = r.verdict() == IdEnumChecks.Verdict.VULNERABLE ? 1 : 0;
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "idenum-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "idenum-logic", ScanMode.ACTIVE, toRecord, actor, "logic.id_enum_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdEnum).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromIdEnum).toList(), vulnerableCount);
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
@@ -435,19 +477,18 @@ public class LogicTestService {
                 p.getFieldName(), p.getRetrievalUrlTemplate()));
         raw.add(uploadChecks.checkRceConfirmation(identity, password, p.getUploadUrl(), p.getFieldName(), p.getRetrievalUrlTemplate()));
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == UploadChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("upload-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("upload-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == UploadChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "upload-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "upload-logic", ScanMode.ACTIVE, toRecord, actor, "logic.upload_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromUpload).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromUpload).toList(), (int) vulnerableCount);
     }
 
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
@@ -467,19 +508,18 @@ public class LogicTestService {
         List<BusinessLogicChecks.Result> raw = businessChecks.checkAll(identity, password, p.getRequestUrl(),
                 p.getHttpMethod(), p.getBodyTemplate(), p.getTamperedField(), p.getTamperedValue(), p.getConcurrency());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == BusinessLogicChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("biz-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("biz-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == BusinessLogicChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "biz-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "biz-logic", ScanMode.ACTIVE, toRecord, actor, "logic.business_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromBusiness).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromBusiness).toList(), (int) vulnerableCount);
     }
 
     /** Phase 5 (NET-09): SPF/DMARC hygiene. Passive - only DNS is read, nothing is sent to the target's app. */
@@ -494,20 +534,19 @@ public class LogicTestService {
                 "logic.dns_hygiene", "domain=" + target.getValue());
 
         List<DnsHygieneChecks.Result> raw = dnsHygieneChecks.check(target.getValue());
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == DnsHygieneChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("dns-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("dns-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), r.location(), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == DnsHygieneChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, result.authorization().getId(), target, result.addresses(),
                 "dns-hygiene", ScanCategory.NETWORK, ScanMode.PASSIVE);
         finishRun(run, target, "dns-hygiene", ScanMode.PASSIVE, toRecord, actor, "logic.dns_hygiene",
-                "domain=" + target.getValue() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "domain=" + target.getValue() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromDns).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromDns).toList(), (int) vulnerableCount);
     }
 
     /**
@@ -528,18 +567,17 @@ public class LogicTestService {
         }
 
         DefaultCredentialChecks.Result r = defaultCredentialChecks.check(shape);
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        if (r.verdict() == DefaultCredentialChecks.Verdict.VULNERABLE) {
-            toRecord.add(new NormalizedFinding("net-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                    shape.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-        }
+        List<NormalizedFinding> toRecord = List.of(new NormalizedFinding(verdictRuleId("net-", r.checkId(), r.verdict()),
+                verdictTitle(r.verdict(), r.title()), r.severity(), verdictLocation(shape.getLabel(), r.location()),
+                verdictDescription(r.verdict(), r.description()), verdictRemediation(r.verdict(), r.remediation()), null));
+        int vulnerableCount = r.verdict() == DefaultCredentialChecks.Verdict.VULNERABLE ? 1 : 0;
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(),
                 "default-creds", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "default-creds", ScanMode.ACTIVE, toRecord, actor, "logic.default_creds",
-                "identity=" + shape.getLabel() + " vulnerable=" + toRecord.size());
+                "identity=" + shape.getLabel() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), List.of(CheckView.fromDefaultCreds(r)), toRecord.size());
+        return new RunResult(run.getId(), List.of(CheckView.fromDefaultCreds(r)), vulnerableCount);
     }
 
     /**
@@ -594,19 +632,18 @@ public class LogicTestService {
         String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(identity.getEncPassword());
         List<PrivEscChecks.Result> raw = privEscChecks.checkRoleGatedAccess(identity, password, p.getMethod(), p.getUrl(), p.getBodyTemplate());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == PrivEscChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("privesc-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("privesc-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == PrivEscChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "privesc-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "privesc-logic", ScanMode.ACTIVE, toRecord, actor, "logic.priv_esc_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromPrivEsc).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromPrivEsc).toList(), (int) vulnerableCount);
     }
 
     /**
@@ -627,19 +664,18 @@ public class LogicTestService {
 
         List<RegistrationChecks.Result> raw = registrationChecks.checkAll(p.getRegisterUrl(), p.getMethod(), p.getBodyTemplate());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == RegistrationChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("reg-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("reg-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == RegistrationChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "registration-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "registration-logic", ScanMode.ACTIVE, toRecord, actor, "logic.registration_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromRegistration).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromRegistration).toList(), (int) vulnerableCount);
     }
 
     /**
@@ -661,17 +697,16 @@ public class LogicTestService {
 
         AuthBypassChecks.Result raw = authBypassChecks.checkNoSessionAccess(p.getMethod(), p.getUrl(), p.getBodyTemplate());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        if (raw.verdict() == AuthBypassChecks.Verdict.VULNERABLE) {
-            toRecord.add(new NormalizedFinding("authbypass-" + raw.checkId().toLowerCase(), raw.title(), raw.severity(),
-                    p.getLabel() + " @ " + raw.location(), raw.description(), raw.remediation(), null));
-        }
+        List<NormalizedFinding> toRecord = List.of(new NormalizedFinding(verdictRuleId("authbypass-", raw.checkId(), raw.verdict()),
+                verdictTitle(raw.verdict(), raw.title()), raw.severity(), verdictLocation(p.getLabel(), raw.location()),
+                verdictDescription(raw.verdict(), raw.description()), verdictRemediation(raw.verdict(), raw.remediation()), null));
+        int vulnerableCount = raw.verdict() == AuthBypassChecks.Verdict.VULNERABLE ? 1 : 0;
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "authbypass-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "authbypass-logic", ScanMode.ACTIVE, toRecord, actor, "logic.auth_bypass_check",
-                "probe=" + p.getLabel() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), List.of(CheckView.fromAuthBypass(raw)), toRecord.size());
+        return new RunResult(run.getId(), List.of(CheckView.fromAuthBypass(raw)), vulnerableCount);
     }
 
     /**
@@ -693,18 +728,17 @@ public class LogicTestService {
 
         List<ErrorDisclosureChecks.Result> raw = errorDisclosureChecks.checkVerboseError(p.getMethod(), p.getUrl());
 
-        List<NormalizedFinding> toRecord = new ArrayList<>();
-        for (var r : raw) {
-            if (r.verdict() == ErrorDisclosureChecks.Verdict.VULNERABLE) {
-                toRecord.add(new NormalizedFinding("errdisclosure-" + r.checkId().toLowerCase(), r.title(), r.severity(),
-                        p.getLabel() + " @ " + r.location(), r.description(), r.remediation(), null));
-            }
-        }
+        List<NormalizedFinding> toRecord = raw.stream()
+                .map(r -> new NormalizedFinding(verdictRuleId("errdisclosure-", r.checkId(), r.verdict()), verdictTitle(r.verdict(), r.title()),
+                        r.severity(), verdictLocation(p.getLabel(), r.location()), verdictDescription(r.verdict(), r.description()),
+                        verdictRemediation(r.verdict(), r.remediation()), null))
+                .toList();
+        long vulnerableCount = raw.stream().filter(r -> r.verdict() == ErrorDisclosureChecks.Verdict.VULNERABLE).count();
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "errdisclosure-logic", ScanCategory.WEB, ScanMode.ACTIVE);
         finishRun(run, target, "errdisclosure-logic", ScanMode.ACTIVE, toRecord, actor, "logic.error_disclosure_check",
-                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + toRecord.size());
+                "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
-        return new RunResult(run.getId(), raw.stream().map(CheckView::fromErrorDisclosure).toList(), toRecord.size());
+        return new RunResult(run.getId(), raw.stream().map(CheckView::fromErrorDisclosure).toList(), (int) vulnerableCount);
     }
 }

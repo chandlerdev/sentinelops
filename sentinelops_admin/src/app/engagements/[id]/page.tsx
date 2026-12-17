@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { SeverityBars, Stat } from "@/components/charts";
 import {
-  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, LiveFrame, Msg, useSession, useValidation,
+  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, LiveFrame, Menu, MenuItem, Msg, useSession,
+  useValidation,
 } from "@/components/ui";
 
 const METHODS = ["WEB", "API", "NETWORK", "TLS"];
@@ -143,7 +144,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runDnsHygiene(id, t.id);
       setDnsResult(r);
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setDnsResult({ error: e.message });
     } finally {
@@ -259,7 +260,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runDefaultCredsCheck(id, t.id, identityId);
       setDefaultCredsResult({ ...defaultCredsResult, [identityId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setDefaultCredsResult({ ...defaultCredsResult, [identityId]: { error: e.message } });
     } finally {
@@ -274,7 +275,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runAuthChecks(id, t.id, identityId);
       setAuthCheckResult({ ...authCheckResult, [identityId]: r });
-      if (r.vulnerableCount > 0) load(); // confirmed findings now exist; refresh the Findings card below
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setAuthCheckResult({ ...authCheckResult, [identityId]: { error: e.message } });
     } finally {
@@ -323,7 +324,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runIdorProbe(id, t.id, probeId);
       setIdorResult({ ...idorResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setIdorResult({ ...idorResult, [probeId]: { error: e.message } });
     } finally {
@@ -370,7 +371,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runIdEnumProbe(id, t.id, probeId);
       setIdEnumResult({ ...idEnumResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setIdEnumResult({ ...idEnumResult, [probeId]: { error: e.message } });
     } finally {
@@ -417,7 +418,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runPrivEscProbe(id, t.id, probeId);
       setPrivEscResult({ ...privEscResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setPrivEscResult({ ...privEscResult, [probeId]: { error: e.message } });
     } finally {
@@ -459,7 +460,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runRegistrationProbe(id, t.id, probeId);
       setRegistrationResult({ ...registrationResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setRegistrationResult({ ...registrationResult, [probeId]: { error: e.message } });
     } finally {
@@ -499,7 +500,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runAuthBypassProbe(id, t.id, probeId);
       setAuthBypassResult({ ...authBypassResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setAuthBypassResult({ ...authBypassResult, [probeId]: { error: e.message } });
     } finally {
@@ -539,7 +540,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runErrorDisclosureProbe(id, t.id, probeId);
       setErrorDisclosureResult({ ...errorDisclosureResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setErrorDisclosureResult({ ...errorDisclosureResult, [probeId]: { error: e.message } });
     } finally {
@@ -859,7 +860,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.crossCheckBusinessFlowIdor(id, t.id, flowSelectedRecipe.id);
       setFlowCrossCheckResult(r);
-      if (r.runResult?.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setFlowCrossCheckResult({ error: e.message });
     } finally {
@@ -913,7 +914,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runUploadProbe(id, t.id, probeId);
       setUploadResult({ ...uploadResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setUploadResult({ ...uploadResult, [probeId]: { error: e.message } });
     } finally {
@@ -972,7 +973,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runBusinessProbe(id, t.id, probeId);
       setBusinessResult({ ...businessResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setBusinessResult({ ...businessResult, [probeId]: { error: e.message } });
     } finally {
@@ -1031,7 +1032,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runOtpProbe(id, t.id, probeId);
       setOtpResult({ ...otpResult, [probeId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setOtpResult({ ...otpResult, [probeId]: { error: e.message } });
     } finally {
@@ -1079,7 +1080,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.runDependencyManifest(id, t.id, manifestId);
       setDepsResult({ ...depsResult, [manifestId]: r });
-      if (r.vulnerableCount > 0) load();
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
     } catch (e: any) {
       setDepsResult({ ...depsResult, [manifestId]: { error: e.message } });
     } finally {
@@ -1182,21 +1183,34 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     )}
                     {canWork && <Btn small kind="ghost" onClick={() => { setGateResult(null); setDnsResult(null); setNotes({}); setPanel({ targetId: t.id, kind: "gate" }); }}>Gate check</Btn>}
                     {canWork && <Btn small onClick={() => { setNotes({}); openRunAll(t); }}>Run everything</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRecon(t); }}>Browser recon</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openInventory(t); }}>API inventory</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openFlow(t); }}>Guided flow</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openPrivEsc(t); }}>Privilege escalation probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openRegistration(t); }}>Registration abuse probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openAuthBypass(t); }}>No-session auth bypass probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openErrorDisclosure(t); }}>Error disclosure probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</Btn>}
-                    {canWork && t.kind !== "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</Btn>}
-                    {canWork && <Btn small kind="ghost" onClick={() => { setNotes({}); openDeps(t); }}>Dependency scan</Btn>}
+                    {canWork && t.kind !== "CIDR" && (
+                      <Menu label="Setup">
+                        <MenuItem onClick={() => { setNotes({}); openRecon(t); }}>Browser recon</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openInventory(t); }}>API inventory</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openCreds(t); }}>Login &amp; API</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openIdentities(t); }}>Test identities</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openDeps(t); }}>Dependency scan</MenuItem>
+                      </Menu>
+                    )}
+                    {canWork && t.kind === "CIDR" && <Btn small kind="ghost" onClick={() => { setNotes({}); openDeps(t); }}>Dependency scan</Btn>}
+                    {canWork && t.kind !== "CIDR" && (
+                      <Menu label="Access control">
+                        <MenuItem onClick={() => { setNotes({}); openIdor(t); }}>IDOR probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openFlow(t); }}>Guided flow</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openIdEnum(t); }}>Id enumeration probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openPrivEsc(t); }}>Privilege escalation probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openAuthBypass(t); }}>No-session auth bypass probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openErrorDisclosure(t); }}>Error disclosure probes</MenuItem>
+                      </Menu>
+                    )}
+                    {canWork && t.kind !== "CIDR" && (
+                      <Menu label="Business logic">
+                        <MenuItem onClick={() => { setNotes({}); openUpload(t); }}>Upload probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openRegistration(t); }}>Registration abuse probes</MenuItem>
+                        <MenuItem onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</MenuItem>
+                      </Menu>
+                    )}
                   </td>
                 </tr>
               ))}
