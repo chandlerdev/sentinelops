@@ -120,6 +120,48 @@ export function MenuItem({ onClick, children }: { onClick: () => void; children:
   );
 }
 
+/**
+ * A floating popup (backdrop + centered card), portaled to document.body so it is never clipped by a
+ * scrollable ancestor (same reason {@link Menu} uses a portal). Clicking the backdrop or pressing Escape
+ * closes it; clicking inside the card does not.
+ */
+export function Modal({ title, onClose, children, width = 560 }: {
+  title?: string; onClose: () => void; children: React.ReactNode; width?: number;
+}) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.45)",
+        display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "40px 16px",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%", maxWidth: width, background: colors.panel, border: `1px solid ${colors.border}`,
+          borderRadius: 12, boxShadow: "0 12px 32px rgba(0,0,0,.28)", padding: 18,
+        }}
+      >
+        {title && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>{title}</h3>
+            <Btn small kind="ghost" onClick={onClose}>Close</Btn>
+          </div>
+        )}
+        {children}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 /** A labelled input. `error` shows "<name> is required"-style text right under the field. */
 export function Field({ label, children, error, required, hint }: {
   label: string; children: React.ReactNode; error?: string | null; required?: boolean; hint?: string;

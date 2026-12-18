@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { SeverityBars, Stat } from "@/components/charts";
 import {
-  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, LiveFrame, Menu, MenuItem, Msg, useSession,
-  useValidation,
+  Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, isStaff, LiveFrame, Menu, MenuItem, Modal, Msg,
+  useSession, useValidation,
 } from "@/components/ui";
 
 const METHODS = ["WEB", "API", "NETWORK", "TLS"];
@@ -243,6 +243,40 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       probeUrl: idt.probeUrl, logoutUrl: idt.logoutUrl, logoutMethod: idt.logoutMethod,
     }), "Token path updated.");
     if (r) { setEditTokenPath({ ...editTokenPath, [idt.id]: "" }); setIdentities(await api.testIdentities(id, t.id)); }
+  }
+
+  // ---- edit-identity popup: every field in one place, instead of the rename/token-path mini-edits above ----
+  const [editingIdentity, setEditingIdentity] = useState<any | null>(null);
+  const [editForm, setEditForm] = useState<any>(blankIdentity);
+  const vE = useValidation();
+  function openEditIdentity(idt: any) {
+    setNotes({});
+    vE.clear("label"); vE.clear("loginUrl"); vE.clear("username");
+    setEditForm({
+      label: idt.label, loginUrl: idt.loginUrl, usernameField: idt.usernameField || "email",
+      passwordField: idt.passwordField || "password", username: idt.username, password: "",
+      tokenPath: idt.tokenPath || "token", sessionType: idt.sessionType || "HEADER_BEARER",
+      probeUrl: idt.probeUrl || "", logoutUrl: idt.logoutUrl || "", logoutMethod: idt.logoutMethod || "POST",
+    });
+    setEditingIdentity(idt);
+  }
+  async function saveIdentityEdit(t: any) {
+    if (!vE.check({
+      label: { label: "Label", value: editForm.label },
+      loginUrl: { label: "Login URL", value: editForm.loginUrl },
+      username: { label: "Username", value: editForm.username },
+    })) return;
+    if (editForm.label.trim() !== editingIdentity.label) {
+      const renamed = await run("panel", () => api.renameTestIdentity(id, t.id, editingIdentity.id, editForm.label.trim()), undefined);
+      if (!renamed) return;
+    }
+    const r = await run("panel", () => api.updateTestIdentity(id, t.id, editingIdentity.id, {
+      loginUrl: editForm.loginUrl, usernameField: editForm.usernameField, passwordField: editForm.passwordField,
+      username: editForm.username, password: editForm.password, tokenPath: editForm.tokenPath,
+      sessionType: editForm.sessionType, probeUrl: editForm.probeUrl, logoutUrl: editForm.logoutUrl,
+      logoutMethod: editForm.logoutMethod,
+    }), "Identity updated.");
+    if (r) { setEditingIdentity(null); setIdentities(await api.testIdentities(id, t.id)); }
   }
   async function tryLogin(t: any, identityId: string) {
     setNotes({});
@@ -1534,6 +1568,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         <Btn small kind="ghost" disabled={!(editTokenPath[idt.id] || "").trim()} onClick={() => saveTokenPath(t, idt)}>Save</Btn>
                       </div>
                       <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" onClick={() => openEditIdentity(idt)}>Edit</Btn>
                         <Btn small kind="ghost" onClick={() => tryLogin(t, idt.id)}>Test login</Btn>
                         <Btn small kind="ghost" disabled={authChecksBusy === idt.id} onClick={() => runAuthChecks(t, idt.id)}>
                           {authChecksBusy === idt.id ? "Running…" : "Run auth checks (AUTH-02, 03, 11, 12)"}
@@ -1646,6 +1681,65 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     <div style={mr}><Btn type="submit" small disabled={!idForm.label.trim() || !idForm.loginUrl.trim() || !idForm.username.trim() || !idForm.password.trim()}>Save identity</Btn></div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                  {editingIdentity && (
+                    <Modal title={`Edit identity — ${editingIdentity.label}`} onClose={() => setEditingIdentity(null)}>
+                      <Grid min={200}>
+                        <Field label="Label" required error={vE.errors.label} hint="e.g. User A, Admin">
+                          <input value={editForm.label} onChange={(e) => { setEditForm({ ...editForm, label: e.target.value }); vE.clear("label"); }} />
+                        </Field>
+                        <Field label="Login URL" required error={vE.errors.loginUrl} hint="Must be on this target's own host">
+                          <input value={editForm.loginUrl} onChange={(e) => { setEditForm({ ...editForm, loginUrl: e.target.value }); vE.clear("loginUrl"); }} />
+                        </Field>
+                        <Field label="Username" required error={vE.errors.username}>
+                          <input value={editForm.username} onChange={(e) => { setEditForm({ ...editForm, username: e.target.value }); vE.clear("username"); }} />
+                        </Field>
+                        <Field label="Password" hint="Leave blank to keep the current password">
+                          <input type="password" autoComplete="off" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
+                        </Field>
+                        <Field label="Username field name" hint="JSON field the login API expects">
+                          <input value={editForm.usernameField} onChange={(e) => setEditForm({ ...editForm, usernameField: e.target.value })} />
+                        </Field>
+                        <Field label="Password field name">
+                          <input value={editForm.passwordField} onChange={(e) => setEditForm({ ...editForm, passwordField: e.target.value })} />
+                        </Field>
+                        <Field label="Session type">
+                          <select value={editForm.sessionType} onChange={(e) => setEditForm({ ...editForm, sessionType: e.target.value })}>
+                            <option value="HEADER_BEARER">Token in JSON response (Bearer)</option>
+                            <option value="COOKIE">Session cookie</option>
+                          </select>
+                        </Field>
+                        {editForm.sessionType === "HEADER_BEARER" && (
+                          <Field label="Token path" hint='Dot-path in the JSON response, e.g. "token" or "data.token"'>
+                            <input value={editForm.tokenPath} onChange={(e) => setEditForm({ ...editForm, tokenPath: e.target.value })} />
+                          </Field>
+                        )}
+                      </Grid>
+                      <div className="sep">
+                        <p className="help" style={{ marginTop: 0 }}>
+                          Optional, needed only for <b>Run auth checks</b>: a GET endpoint that requires authentication and the
+                          endpoint that ends the session.
+                        </p>
+                        <Grid min={200}>
+                          <Field label="Probe URL" hint="GET endpoint that requires authentication, e.g. /api/me">
+                            <input value={editForm.probeUrl} onChange={(e) => setEditForm({ ...editForm, probeUrl: e.target.value })} />
+                          </Field>
+                          <Field label="Logout URL">
+                            <input value={editForm.logoutUrl} onChange={(e) => setEditForm({ ...editForm, logoutUrl: e.target.value })} />
+                          </Field>
+                          <Field label="Logout method">
+                            <select value={editForm.logoutMethod} onChange={(e) => setEditForm({ ...editForm, logoutMethod: e.target.value })}>
+                              <option value="POST">POST</option>
+                              <option value="GET">GET</option>
+                            </select>
+                          </Field>
+                        </Grid>
+                      </div>
+                      <div style={{ ...mr, marginTop: 10 }}>
+                        <Btn small onClick={() => saveIdentityEdit(t)}>Save changes</Btn>
+                        <Btn small kind="ghost" onClick={() => setEditingIdentity(null)}>Cancel</Btn>
+                      </div>
+                    </Modal>
+                  )}
                 </div>
               )}
               {panel.kind === "idor" && (
