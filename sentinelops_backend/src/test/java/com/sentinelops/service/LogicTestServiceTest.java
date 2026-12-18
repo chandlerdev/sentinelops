@@ -259,6 +259,152 @@ class LogicTestServiceTest {
         assertEquals(1, saved.stream().filter(f -> f.getTitle().startsWith("[Needs manual review]")).count());
     }
 
+    // ---------------- Zero-credential login crack ----------------
+
+    /** Like the full {@code service(...)} builder, but lets the test control {@link CredentialCrackService}
+     *  directly instead of a bare mock, so the three finding-emission branches in
+     *  {@link LogicTestService#runCredentialCrack} can each be exercised. */
+    private LogicTestService serviceForCrack(Target t, AuthorizationGateService gate, SettingsService settings,
+                                             FindingRepository findings, CredentialCrackService credentialCrackService) {
+        AppProperties p = new AppProperties();
+        p.getSecurity().setSecretKey(KEY);
+        // A mock (not the real TestIdentityService) avoids the unrelated label-format validation in
+        // create(...) - this test is only about the finding runCredentialCrack emits, not identity creation.
+        var identityService = mock(TestIdentityService.class);
+        when(identityService.target("e1", "t1")).thenReturn(t);
+        when(identityService.create(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new TestIdentityService.View("ident-1", "t1", "Auto-cracked", "https://app.example.com/api/login",
+                        "email", "password", "leaked@example.com", "token", SessionType.HEADER_BEARER,
+                        null, null, null, "tess", java.time.Instant.now()));
+        var idorProbeService = new IdorProbeService(mock(IdorProbeRepository.class), identityService, mock(AuditService.class));
+        var uploadProbeService = new UploadProbeService(mock(UploadProbeRepository.class), identityService, mock(AuditService.class));
+        var businessProbeService = new BusinessLogicProbeService(mock(BusinessLogicProbeRepository.class), identityService, mock(AuditService.class));
+        var otpProbeService = new OtpProbeService(mock(OtpProbeRepository.class), identityService, mock(AuditService.class));
+        var idEnumProbeService = new IdEnumProbeService(mock(IdEnumProbeRepository.class), identityService, mock(AuditService.class));
+        var targets = mock(TargetRepository.class);
+        when(targets.findById("t1")).thenReturn(Optional.of(t));
+        var dependencyManifestService = new DependencyManifestService(mock(DependencyManifestRepository.class), targets,
+                mock(AccessService.class), mock(AuditService.class));
+        return new LogicTestService(identityService, idorProbeService, idEnumProbeService, uploadProbeService,
+                businessProbeService, otpProbeService, dependencyManifestService,
+                mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
+                mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
+                gate, settings, mock(AuthSessionChecks.class), mock(IdorChecks.class),
+                mock(IdEnumChecks.class), mock(UploadChecks.class), mock(BusinessLogicChecks.class), mock(OtpChecks.class),
+                mock(DnsHygieneChecks.class), mock(DefaultCredentialChecks.class),
+                mock(DependencyChecks.class), mock(com.sentinelops.service.logic.PrivEscChecks.class),
+                mock(com.sentinelops.service.logic.RegistrationChecks.class),
+                mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
+                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class),
+                realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p,
+                credentialCrackService);
+    }
+
+    private FindingRepository capturingFindingRepo(List<Finding> saved) {
+        var findingRepo = mock(FindingRepository.class);
+        when(findingRepo.findFirstByEngagementIdAndFingerprint(any(), any())).thenReturn(Optional.empty());
+        when(findingRepo.save(any())).thenAnswer(i -> { saved.add(i.getArgument(0)); return i.getArgument(0); });
+        return findingRepo;
+    }
+
+    @Test
+    void credentialCrackRefusedWhenTheBasicGateDenies() {
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        var gate = mock(AuthorizationGateService.class);
+        when(gate.evaluate(any(), any(), any(), any())).thenReturn(denied("No signed authorization covers this target."));
+        var svc = serviceForCrack(t, gate, mock(SettingsService.class), mock(FindingRepository.class),
+                mock(CredentialCrackService.class));
+
+        assertThrows(AccessDeniedException.class, () -> svc.runCredentialCrack("e1", "t1", "tess@x.com"));
+    }
+
+    @Test
+    void credentialCrackEmitsALeakedPairFindingWithoutTheLiteralCredentialValue() {
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        Authorization auth = mock(Authorization.class);
+        when(auth.getId()).thenReturn("auth1");
+        when(auth.isAllowAuthenticated()).thenReturn(true);
+        when(auth.isAllowActive()).thenReturn(true);
+        var gate = mock(AuthorizationGateService.class);
+        when(gate.evaluate(any(), any(), any(), any())).thenReturn(allowed(auth, t));
+        var settings = mock(SettingsService.class);
+        when(settings.isActiveScanningEnabled()).thenReturn(true);
+
+        var crackService = mock(CredentialCrackService.class);
+        when(crackService.attempt(any())).thenReturn(new CredentialCrackService.CrackResult(
+                true, false, true, "https://app.example.com/api/login", "email", "password",
+                "leaked@example.com", "Hunter2!", 1,
+                "A working credential pair was found exposed in an unauthenticated API response.", true));
+
+        List<Finding> saved = new java.util.ArrayList<>();
+        var svc = serviceForCrack(t, gate, settings, capturingFindingRepo(saved), crackService);
+
+        var result = svc.runCredentialCrack("e1", "t1", "tess@x.com");
+
+        assertTrue(result.cracked());
+        assertFalse(result.bogusCredsAccepted());
+        assertEquals(1, saved.size());
+        Finding finding = saved.get(0);
+        assertEquals("acc-crack-leaked-pair", finding.getRuleId());
+        assertEquals(Severity.CRITICAL, finding.getSeverity());
+        assertFalse(finding.getTitle().contains("leaked@example.com"));
+        assertFalse(finding.getTitle().contains("Hunter2!"));
+        assertFalse(finding.getDescription() != null && finding.getDescription().contains("Hunter2!"));
+        assertFalse(String.valueOf(finding.getLocation()).contains("Hunter2!"));
+    }
+
+    @Test
+    void credentialCrackEmitsTheBogusCredsFindingEvenIfTheResponseAlsoLookedLeaked() {
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        Authorization auth = mock(Authorization.class);
+        when(auth.getId()).thenReturn("auth1");
+        when(auth.isAllowAuthenticated()).thenReturn(true);
+        when(auth.isAllowActive()).thenReturn(true);
+        var gate = mock(AuthorizationGateService.class);
+        when(gate.evaluate(any(), any(), any(), any())).thenReturn(allowed(auth, t));
+        var settings = mock(SettingsService.class);
+        when(settings.isActiveScanningEnabled()).thenReturn(true);
+
+        var crackService = mock(CredentialCrackService.class);
+        when(crackService.attempt(any())).thenReturn(new CredentialCrackService.CrackResult(
+                true, true, true, "https://app.example.com/api/login", "email", "password",
+                "sentinelops-probe", "Zx9!Sentinel-abc", 1, "accepted bogus creds", true));
+
+        List<Finding> saved = new java.util.ArrayList<>();
+        var svc = serviceForCrack(t, gate, settings, capturingFindingRepo(saved), crackService);
+
+        svc.runCredentialCrack("e1", "t1", "tess@x.com");
+
+        assertEquals(1, saved.size());
+        assertEquals("acc-crack-bogus", saved.get(0).getRuleId(), "bogus-creds-accepted takes priority over the leaked-pair branch");
+    }
+
+    @Test
+    void credentialCrackEmitsTheWeakGuessFindingWhenNeitherBogusNorLeaked() {
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        Authorization auth = mock(Authorization.class);
+        when(auth.getId()).thenReturn("auth1");
+        when(auth.isAllowAuthenticated()).thenReturn(true);
+        when(auth.isAllowActive()).thenReturn(true);
+        var gate = mock(AuthorizationGateService.class);
+        when(gate.evaluate(any(), any(), any(), any())).thenReturn(allowed(auth, t));
+        var settings = mock(SettingsService.class);
+        when(settings.isActiveScanningEnabled()).thenReturn(true);
+
+        var crackService = mock(CredentialCrackService.class);
+        when(crackService.attempt(any())).thenReturn(new CredentialCrackService.CrackResult(
+                true, false, true, "https://app.example.com/api/login", "email", "password",
+                "admin", "Password123!", 2, "cracked using a common username/password", false));
+
+        List<Finding> saved = new java.util.ArrayList<>();
+        var svc = serviceForCrack(t, gate, settings, capturingFindingRepo(saved), crackService);
+
+        svc.runCredentialCrack("e1", "t1", "tess@x.com");
+
+        assertEquals(1, saved.size());
+        assertEquals("acc-crack-weak", saved.get(0).getRuleId());
+    }
+
     // ---------------- Phase 2: IDOR checks ----------------
 
     private IdorProbe probe(SecretBox box, TestIdentity a, TestIdentity b) {

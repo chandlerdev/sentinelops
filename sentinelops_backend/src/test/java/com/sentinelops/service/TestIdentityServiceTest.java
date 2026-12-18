@@ -111,6 +111,20 @@ class TestIdentityServiceTest {
     }
 
     @Test
+    void theAutoCrackedLabelFormatWithNoParenthesesIsAccepted() {
+        // Regression: LogicTestService.runCredentialCrack used to build this label with parentheses
+        // ("Auto-cracked (2026-12-18)"), which the LABEL pattern below rejects - so a real successful
+        // credential crack would throw IllegalArgumentException right when auto-creating the identity.
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        var svc = service(mock(TestIdentityRepository.class), targetsWith(t), mock(AuthorizationGateService.class),
+                mock(LoginFlowRunner.class), KEY);
+        var view = svc.create("e1", "t1", "Auto-cracked " + java.time.LocalDate.now(),
+                "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
+                null, null, null, "tess");
+        assertTrue(view.label().startsWith("Auto-cracked "));
+    }
+
+    @Test
     void storageFailsClosedWithoutASecretKey() {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var svc = service(mock(TestIdentityRepository.class), targetsWith(t), mock(AuthorizationGateService.class),

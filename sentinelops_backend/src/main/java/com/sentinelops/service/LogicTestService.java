@@ -383,20 +383,29 @@ public class LogicTestService {
             return new CrackCheckResult(false, false, null, crack.attemptsMade(), crack.detail());
         }
 
-        var identity = identityLookup.create(engagementId, targetId, "Auto-cracked (" + java.time.LocalDate.now() + ")",
+        var identity = identityLookup.create(engagementId, targetId, "Auto-cracked " + java.time.LocalDate.now(),
                 crack.discoveredLoginUrl(), crack.usernameField(), crack.passwordField(), crack.crackedUsername(),
                 crack.crackedPasswordForPersistOnly(), null, SessionType.HEADER_BEARER, null, null, null, actor);
 
-        NormalizedFinding finding = crack.bogusCredsAccepted()
-                ? new NormalizedFinding("acc-crack-bogus", "Login accepts arbitrary / made-up credentials",
+        NormalizedFinding finding;
+        if (crack.bogusCredsAccepted()) {
+            finding = new NormalizedFinding("acc-crack-bogus", "Login accepts arbitrary / made-up credentials",
                     Severity.CRITICAL, crack.discoveredLoginUrl(), crack.detail(),
                     "Reject any login attempt whose credentials do not match a real account; never return a 2xx "
-                            + "response (or a session/token) for an unknown username or a wrong password.", null)
-                : new NormalizedFinding("acc-crack-weak", "Login crackable with no prior knowledge (username and password both guessed)",
+                            + "response (or a session/token) for an unknown username or a wrong password.", null);
+        } else if (crack.credentialsLeakedViaResponse()) {
+            finding = new NormalizedFinding("acc-crack-leaked-pair",
+                    "A working credential pair was found exposed in an unauthenticated API response",
+                    Severity.CRITICAL, crack.discoveredLoginUrl(), crack.detail(),
+                    "Never return a password/secret field in any API response, authenticated or not; audit every "
+                            + "user/profile/account endpoint for over-serialization, and rotate the exposed credential.", null);
+        } else {
+            finding = new NormalizedFinding("acc-crack-weak", "Login crackable with no prior knowledge (username and password both guessed)",
                     Severity.CRITICAL, crack.discoveredLoginUrl(), crack.detail(),
                     "Enforce account lockout/rate-limiting on the login endpoint, reject common/breached passwords, "
                             + "and avoid predictable default/admin-style usernames so credentials cannot be guessed "
                             + "from a short, well-known list with no prior reconnaissance.", null);
+        }
 
         ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(),
                 "credential-crack", ScanCategory.WEB, ScanMode.ACTIVE);
