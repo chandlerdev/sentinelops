@@ -1165,7 +1165,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
 
       <div className="step-tabs">
         {([{ n: 1, label: "Targets" }, { n: 2, label: "Written authorizations" },
-          ...(canWork ? [{ n: 3, label: "Start a scan" }] : [])] as { n: number; label: string }[]).map((s) => (
+          { n: 3, label: "Scans" }] as { n: number; label: string }[]).map((s) => (
           <button key={s.n} type="button" onClick={() => setStepTab(s.n)}
                   className={`step-tab${stepTab === s.n ? " active" : ""}`}>
             <span className="step">{s.n}</span> {s.label}
@@ -2857,6 +2857,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
         </Card>
       )}
 
+      {stepTab === 3 && (
+      <>
       {/* ---------------- Scans ---------------- */}
       <Card title="Scans" right={
         <span>
@@ -3096,6 +3098,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
             </div>
           ))}
       </Card>
+      </>
+      )}
     </main>
   );
 }

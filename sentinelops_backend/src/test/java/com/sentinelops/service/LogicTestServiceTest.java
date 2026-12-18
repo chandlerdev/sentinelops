@@ -131,6 +131,7 @@ class LogicTestServiceTest {
                 dependencyChecks, mock(com.sentinelops.service.logic.PrivEscChecks.class),
                 mock(com.sentinelops.service.logic.RegistrationChecks.class),
                 mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
+                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class),
                 realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p,
                 mock(CredentialCrackService.class));
     }
@@ -684,5 +685,63 @@ class LogicTestServiceTest {
                 mock(BusinessLogicChecks.class), mock(DnsHygieneChecks.class), mock(DefaultCredentialChecks.class),
                 depChecks, mock(FindingRepository.class));
         assertThrows(IllegalStateException.class, () -> svc.runDependencyCheck("e1", "t1", "m1", "tess@x.com"));
+    }
+
+    // ---------------- Method discovery (METH-01) ----------------
+
+    @Test
+    void methodDiscoveryRunsUnderThePassiveGateAndRecordsAFinding() throws Exception {
+        // allowActive/allowAuthenticated are both false - OPTIONS has no side effects, so a plain passive gate is enough.
+        Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
+        Authorization auth = mock(Authorization.class);
+        when(auth.getId()).thenReturn("auth1");
+        when(auth.isAllowActive()).thenReturn(false);
+        when(auth.isAllowAuthenticated()).thenReturn(false);
+        var gate = mock(AuthorizationGateService.class);
+        when(gate.evaluate(eq("e1"), eq("t1"), eq(ScanCategory.WEB), any())).thenReturn(allowed(auth, t));
+
+        var methodChecks = mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class);
+        when(methodChecks.checkSupportedMethods("https://app.example.com/api/items/23", "GET")).thenReturn(
+                new com.sentinelops.service.logic.MethodDiscoveryChecks.Result("METH-01",
+                        "Endpoint declares support for additional HTTP methods",
+                        com.sentinelops.service.logic.MethodDiscoveryChecks.Verdict.NEEDS_MANUAL_REVIEW,
+                        Severity.INFORMATIONAL, "https://app.example.com/api/items/23", "declares PUT", "manually test"));
+
+        var findingRepo = mock(FindingRepository.class);
+        when(findingRepo.findFirstByEngagementIdAndFingerprint(any(), any())).thenReturn(Optional.empty());
+        var saved = new java.util.ArrayList<Finding>();
+        when(findingRepo.save(any())).thenAnswer(i -> { saved.add(i.getArgument(0)); return i.getArgument(0); });
+
+        AppProperties p = new AppProperties();
+        p.getSecurity().setSecretKey(KEY);
+        var identityService = identityService(t, mock(TestIdentityRepository.class), gate);
+        var targets = mock(TargetRepository.class);
+        when(targets.findById("t1")).thenReturn(Optional.of(t));
+        var dependencyManifestService = new DependencyManifestService(mock(DependencyManifestRepository.class), targets,
+                mock(AccessService.class), mock(AuditService.class));
+
+        var svc = new LogicTestService(identityService,
+                new IdorProbeService(mock(IdorProbeRepository.class), identityService, mock(AuditService.class)),
+                new IdEnumProbeService(mock(IdEnumProbeRepository.class), identityService, mock(AuditService.class)),
+                new UploadProbeService(mock(UploadProbeRepository.class), identityService, mock(AuditService.class)),
+                new BusinessLogicProbeService(mock(BusinessLogicProbeRepository.class), identityService, mock(AuditService.class)),
+                new OtpProbeService(mock(OtpProbeRepository.class), identityService, mock(AuditService.class)),
+                dependencyManifestService,
+                mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
+                mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
+                gate, mock(SettingsService.class), mock(AuthSessionChecks.class), mock(IdorChecks.class),
+                mock(IdEnumChecks.class), mock(UploadChecks.class), mock(BusinessLogicChecks.class), mock(OtpChecks.class),
+                mock(DnsHygieneChecks.class), mock(DefaultCredentialChecks.class), mock(DependencyChecks.class),
+                mock(com.sentinelops.service.logic.PrivEscChecks.class), mock(com.sentinelops.service.logic.RegistrationChecks.class),
+                mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
+                methodChecks, realScanExecutor(findingRepo), mock(ScanRunRepository.class), mock(AuditService.class), p,
+                mock(CredentialCrackService.class));
+
+        var result = svc.runMethodDiscoveryCheck("e1", "t1", "https://app.example.com/api/items/23", "GET", "tess@x.com");
+
+        assertEquals(1, result.checks().size());
+        assertEquals(0, result.vulnerableCount());
+        assertEquals(1, saved.size());
+        assertTrue(saved.get(0).getTitle().startsWith("[Needs manual review]"));
     }
 }

@@ -28,7 +28,10 @@ import java.util.stream.Collectors;
  * {@link Summary#needsCredentials()} so the caller can prompt the tester for a sample identity instead.</p>
  * <p>Finally it runs the "safe tier" of checks that need no probe a tester configured by hand (see
  * {@link #runAutoDiscoveredChecks}): DNS hygiene always, and - only from what a separate "Browser recon"
- * crawl has already observed in real traffic - no-session auth-bypass and IDOR cross-account checks.
+ * crawl has already observed in real traffic - no-session auth-bypass, IDOR cross-account checks, and a
+ * safe HTTP OPTIONS-based method-discovery check (METH-01) against every distinct URL seen, which reports
+ * whether a URL first observed under GET also declares supporting POST/PUT/DELETE/PATCH WITHOUT ever
+ * sending one of those methods for real.
  * Business-logic, registration, upload, privilege-escalation and OTP checks are deliberately NOT attempted
  * here: each needs a human judgment call recon traffic shape alone cannot make safely, so they stay manual
  * panels rather than risk polluting the report with a wrong guess.</p>
@@ -46,6 +49,7 @@ public class OrchestratorService {
      *  "run everything" must never turn into an unbounded crawl-and-blast of every endpoint ever seen. */
     private static final int MAX_AUTO_AUTH_BYPASS = 8;
     private static final int MAX_AUTO_IDOR = 5;
+    private static final int MAX_AUTO_METHOD_DISCOVERY = 15;
 
     private final TestIdentityService identityLookup;
     private final ScanService scans;
@@ -176,6 +180,7 @@ public class OrchestratorService {
 
         runAutoAuthBypass(engagementId, targetId, inv, actor, steps);
         runAutoIdorPairs(engagementId, targetId, inv, actor, steps);
+        runAutoMethodDiscovery(engagementId, targetId, inv, actor, steps);
     }
 
     /** ACC-09 against every distinct-shaped, authenticated-looking endpoint the inventory holds (capped),
@@ -287,6 +292,37 @@ public class OrchestratorService {
                     "Skipped: only one test identity's crawl has ever touched each resource-shaped endpoint. Run an "
                             + "authenticated recon crawl with a SECOND test identity to auto-pair an IDOR check next time, "
                             + "or use \"Suggest IDOR probe\" in the Inventory panel to configure one by hand."));
+        }
+    }
+
+    /** METH-01 for every distinct URL the inventory holds (capped): a single safe HTTP OPTIONS request per
+     *  URL - the HTTP spec defines OPTIONS as side-effect-free, so this never sends a real POST/PUT/DELETE,
+     *  it only reports whether the server itself declares supporting one beyond the method recon observed. */
+    private void runAutoMethodDiscovery(String engagementId, String targetId, List<EndpointInventoryService.View> inv,
+                                        String actor, List<StepResult> steps) {
+        Map<String, String> knownMethodByUrl = new LinkedHashMap<>();
+        for (var e : inv) {
+            knownMethodByUrl.putIfAbsent(e.url(), e.method());
+        }
+        if (knownMethodByUrl.isEmpty()) return;
+
+        int ran = 0, flagged = 0;
+        for (var entry : knownMethodByUrl.entrySet()) {
+            if (ran >= MAX_AUTO_METHOD_DISCOVERY) break;
+            try {
+                var r = logic.runMethodDiscoveryCheck(engagementId, targetId, entry.getKey(), entry.getValue(), actor);
+                ran++;
+                if (!r.checks().isEmpty() && "NEEDS_MANUAL_REVIEW".equals(r.checks().get(0).verdict())) flagged++;
+            } catch (Exception ex) {
+                steps.add(new StepResult("HTTP method discovery: " + entry.getKey(), false, ex.getMessage()));
+            }
+        }
+        if (ran > 0) {
+            steps.add(new StepResult("HTTP method discovery (METH-01, auto, " + ran + " URL(s) sampled)", true,
+                    flagged + " of " + ran + " URL(s) declared a state-changing method (POST/PUT/DELETE/PATCH) beyond "
+                            + "the one observed during recon - never executed, only asked via a safe OPTIONS request."
+                            + (flagged > 0 ? " Review the flagged endpoint(s) in Findings and manually test them with "
+                                    + "the Access control / Business logic probes." : "")));
         }
     }
 

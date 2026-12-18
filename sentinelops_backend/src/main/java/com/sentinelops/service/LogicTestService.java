@@ -13,6 +13,7 @@ import com.sentinelops.service.logic.DnsHygieneChecks;
 import com.sentinelops.service.logic.ErrorDisclosureChecks;
 import com.sentinelops.service.logic.IdEnumChecks;
 import com.sentinelops.service.logic.IdorChecks;
+import com.sentinelops.service.logic.MethodDiscoveryChecks;
 import com.sentinelops.service.logic.OtpChecks;
 import com.sentinelops.service.logic.PrivEscChecks;
 import com.sentinelops.service.logic.RegistrationChecks;
@@ -42,6 +43,9 @@ import java.util.UUID;
  * a real ACTIVE scan ever runs. Every result - VULNERABLE, NOT_VULNERABLE and NEEDS_MANUAL_REVIEW alike -
  * is stored as a Finding (see {@link #verdictRuleId}) so a tester can see, confirm or reject it and, once
  * confirmed, have it appear in a report as evidence the check was actually run.
+ * <p>{@link #runMethodDiscoveryCheck} (METH-01) is the one exception to "intrusive traffic": it only ever
+ * sends a single HTTP OPTIONS request, which the HTTP spec defines as safe/metadata-only, so it runs under
+ * the plain passive gate - the same as DNS hygiene - and never sends a real POST/PUT/DELETE itself.</p>
  */
 @Service
 public class LogicTestService {
@@ -95,6 +99,10 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == ErrorDisclosureChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromMethodDiscovery(MethodDiscoveryChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == MethodDiscoveryChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         /** npm's own advisory database already confirms these; every entry is reported, never a 3-state guess. */
         static CheckView fromDependency(NormalizedFinding f) {
             return new CheckView("npm-advisory", f.title(), "VULNERABLE", f.severity().name(), f.description());
@@ -137,6 +145,7 @@ public class LogicTestService {
     private final RegistrationChecks registrationChecks;
     private final AuthBypassChecks authBypassChecks;
     private final ErrorDisclosureChecks errorDisclosureChecks;
+    private final MethodDiscoveryChecks methodDiscoveryChecks;
     private final ScanExecutor scanExecutor;
     private final ScanRunRepository scanRuns;
     private final AuditService audit;
@@ -156,6 +165,7 @@ public class LogicTestService {
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
                             PrivEscChecks privEscChecks, RegistrationChecks registrationChecks,
                             AuthBypassChecks authBypassChecks, ErrorDisclosureChecks errorDisclosureChecks,
+                            MethodDiscoveryChecks methodDiscoveryChecks,
                             ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props,
                             CredentialCrackService credentialCrackService) {
         this.identityLookup = identityLookup;
@@ -184,6 +194,7 @@ public class LogicTestService {
         this.registrationChecks = registrationChecks;
         this.authBypassChecks = authBypassChecks;
         this.errorDisclosureChecks = errorDisclosureChecks;
+        this.methodDiscoveryChecks = methodDiscoveryChecks;
         this.scanExecutor = scanExecutor;
         this.scanRuns = scanRuns;
         this.audit = audit;
@@ -740,5 +751,32 @@ public class LogicTestService {
                 "probe=" + p.getLabel() + " checks=" + raw.size() + " vulnerable=" + vulnerableCount);
 
         return new RunResult(run.getId(), raw.stream().map(CheckView::fromErrorDisclosure).toList(), (int) vulnerableCount);
+    }
+
+    /**
+     * METH-01: a single safe HTTP OPTIONS request against one URL - never a real POST/PUT/DELETE - that
+     * reports whether the server declares support for a state-changing method beyond the one it was
+     * observed under. OPTIONS has no side effects by spec, so this runs under the passive gate, same as
+     * DNS hygiene: it reaches no authenticated application logic at all.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runMethodDiscoveryCheck(String engagementId, String targetId, String url, String knownMethod, String actor) {
+        Target target = identityLookup.target(engagementId, targetId);
+        var result = requirePassiveGate(engagementId, targetId, ScanCategory.WEB, actor,
+                "logic.method_discovery", "url=" + url);
+
+        MethodDiscoveryChecks.Result r = methodDiscoveryChecks.checkSupportedMethods(url, knownMethod);
+        List<NormalizedFinding> toRecord = List.of(new NormalizedFinding(verdictRuleId("meth-", r.checkId(), r.verdict()),
+                verdictTitle(r.verdict(), r.title()), r.severity(), verdictLocation("OPTIONS probe", r.location()),
+                verdictDescription(r.verdict(), r.description()), verdictRemediation(r.verdict(), r.remediation()), null));
+        int vulnerableCount = r.verdict() == MethodDiscoveryChecks.Verdict.VULNERABLE ? 1 : 0;
+
+        ScanRun run = newRun(engagementId, targetId, result.authorization().getId(), target, result.addresses(),
+                "method-discovery", ScanCategory.WEB, ScanMode.PASSIVE);
+        finishRun(run, target, "method-discovery", ScanMode.PASSIVE, toRecord, actor, "logic.method_discovery",
+                "url=" + url + " vulnerable=" + vulnerableCount);
+
+        return new RunResult(run.getId(), List.of(CheckView.fromMethodDiscovery(r)), vulnerableCount);
     }
 }

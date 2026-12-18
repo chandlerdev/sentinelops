@@ -10,6 +10,7 @@ import com.sentinelops.repository.DiscoveredPageRepository;
 import com.sentinelops.repository.ReconCrawlRepository;
 import com.sentinelops.repository.ScanRunRepository;
 import com.sentinelops.repository.TestIdentityRepository;
+import com.sentinelops.service.logic.AdminPathProbe;
 import com.sentinelops.service.logic.EndpointClassifier;
 import com.sentinelops.service.scanner.DockerRunner;
 import com.sentinelops.service.scanner.NormalizedFinding;
@@ -41,6 +42,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link DiscoveredPage}/{@link DiscoveredEndpoint} rows, and turns any structural secret/storage findings
  * into normal {@link Finding}s via {@link ScanExecutor#ingest}. Never follows a link off the target's own
  * origin and never submits any form besides the one explicit login step.
+ *
+ * <p>Right after every crawl, it also runs {@link AdminPathProbe} (GET-only, no identity needed) against
+ * the target's own origin and folds any well-known admin path it finds into the same pages/endpoints
+ * inventory a normal crawl observation would produce - no separate gate check, since it is read-only
+ * traffic sent inside a crawl execution that was already gated.</p>
  */
 @Component
 public class ReconWorker {
@@ -60,6 +66,7 @@ public class ReconWorker {
     private final AppProperties props;
     private final TransactionTemplate tx;
     private final EndpointClassifier classifier;
+    private final AdminPathProbe adminPathProbe;
     private final ExecutorService pool;
     private final AtomicInteger active = new AtomicInteger();
 
@@ -67,7 +74,7 @@ public class ReconWorker {
                        DiscoveredEndpointRepository endpoints, TestIdentityRepository identities,
                        AuthorizationGateService gate, DockerRunner docker, ScanExecutor scanExecutor,
                        ScanRunRepository scanRuns, AuditService audit, AppProperties props, TransactionTemplate tx,
-                       EndpointClassifier classifier) {
+                       EndpointClassifier classifier, AdminPathProbe adminPathProbe) {
         this.crawls = crawls;
         this.pages = pages;
         this.endpoints = endpoints;
@@ -80,6 +87,7 @@ public class ReconWorker {
         this.props = props;
         this.tx = tx;
         this.classifier = classifier;
+        this.adminPathProbe = adminPathProbe;
         this.pool = Executors.newFixedThreadPool(1, r -> {
             Thread t = new Thread(r, "recon-worker");
             t.setDaemon(true);
@@ -243,6 +251,9 @@ public class ReconWorker {
         }
 
         int[] counts = tx.execute(status -> ingestResult(crawl, target, re.authorization().getId(), origin, root2));
+        int[] adminCounts = probeAdminPaths(crawl, target, origin);
+        counts[0] += adminCounts[0];
+        counts[1] += adminCounts[1];
 
         List<String> toolErrors = new ArrayList<>();
         for (JsonNode e : root2.path("errors")) toolErrors.add(e.asText());
@@ -384,6 +395,41 @@ public class ReconWorker {
         }
 
         return new int[] { pageCount, endpointCount, added };
+    }
+
+    /** Probes well-known admin paths against the target's own origin and folds any found into the same
+     *  pages/endpoints inventory a normal crawl observation would produce. Returns {newPages, newEndpoints}.
+     *  Package-private so it can be unit tested directly, matching {@link #ingestResult}. */
+    int[] probeAdminPaths(ReconCrawl crawl, Target target, String origin) {
+        List<AdminPathProbe.Finding> found;
+        try {
+            found = adminPathProbe.probe(origin);
+        } catch (Exception ex) {
+            log.warn("Admin-path probe for crawl {} failed: {}", crawl.getId(), ex.getMessage());
+            return new int[] { 0, 0 };
+        }
+
+        int pageCount = 0, endpointCount = 0;
+        for (AdminPathProbe.Finding f : found) {
+            if (!pages.existsByCrawlIdAndUrl(crawl.getId(), f.url())) {
+                pages.save(new DiscoveredPage(UUID.randomUUID().toString(), crawl.getId(), target.getId(), f.url(),
+                        "Well-known admin path (" + f.note() + ")", 0, "well-known admin-path probe"));
+                pageCount++;
+            }
+
+            DiscoveredEndpoint row = endpoints.findFirstByTargetIdAndMethodAndUrl(target.getId(), "GET", f.url()).orElse(null);
+            boolean isNew = row == null;
+            if (isNew) {
+                row = new DiscoveredEndpoint(UUID.randomUUID().toString(), crawl.getId(), target.getId(), "GET",
+                        f.url(), null, null, null, f.status(), null, null, false, "well-known admin-path probe");
+            }
+            row.setCrawlId(crawl.getId());
+            row.setResponseStatus(f.status());
+            row.setDiscoveredAt(Instant.now());
+            endpoints.save(row);
+            if (isNew) endpointCount++;
+        }
+        return new int[] { pageCount, endpointCount };
     }
 
     private void fail(ReconCrawl crawl, String message) {

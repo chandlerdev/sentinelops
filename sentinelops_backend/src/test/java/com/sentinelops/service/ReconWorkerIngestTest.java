@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sentinelops.config.AppProperties;
 import com.sentinelops.entity.*;
 import com.sentinelops.repository.*;
+import com.sentinelops.service.logic.AdminPathProbe;
 import com.sentinelops.service.logic.EndpointClassifier;
 import com.sentinelops.service.scanner.DockerRunner;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class ReconWorkerIngestTest {
         return new ReconWorker(mock(ReconCrawlRepository.class), pages, endpoints, mock(TestIdentityRepository.class),
                 mock(AuthorizationGateService.class), mock(DockerRunner.class), mock(ScanExecutor.class),
                 mock(ScanRunRepository.class), mock(AuditService.class), new AppProperties(),
-                mock(TransactionTemplate.class), new EndpointClassifier());
+                mock(TransactionTemplate.class), new EndpointClassifier(), mock(AdminPathProbe.class));
     }
 
     @Test
@@ -98,7 +99,7 @@ class ReconWorkerIngestTest {
         var worker = new ReconWorker(mock(ReconCrawlRepository.class), pages, endpoints, mock(TestIdentityRepository.class),
                 mock(AuthorizationGateService.class), mock(DockerRunner.class), scanExecutor,
                 scanRuns, mock(AuditService.class), new AppProperties(),
-                mock(TransactionTemplate.class), new EndpointClassifier());
+                mock(TransactionTemplate.class), new EndpointClassifier(), mock(AdminPathProbe.class));
 
         Target target = new Target("t1", "e1", TargetKind.DOMAIN, "zmartrestpro.desss-portfolio.com", "tess");
         var resultJson = JSON.readTree("{\"pages\":[],\"endpoints\":[],\"jsFindings\":[],\"storageFindings\":[],"
@@ -111,5 +112,40 @@ class ReconWorkerIngestTest {
         verify(scanExecutor).ingest(any(), eq(target), eq("recon"), eq(ScanMode.PASSIVE), argThat(findings ->
                 findings.size() == 1 && findings.get(0).ruleId().equals("recon-hidden-link")
                         && findings.get(0).description().contains("https://zmartrestpro.desss-portfolio.com/admin/other-tenant")));
+    }
+
+    @Test
+    void anAdminPathFoundByTheProbeIsAddedToBothThePageAndEndpointInventory() throws Exception {
+        var endpoints = mock(DiscoveredEndpointRepository.class);
+        var pages = mock(DiscoveredPageRepository.class);
+        var adminPathProbe = mock(AdminPathProbe.class);
+        var worker = new ReconWorker(mock(ReconCrawlRepository.class), pages, endpoints, mock(TestIdentityRepository.class),
+                mock(AuthorizationGateService.class), mock(DockerRunner.class), mock(ScanExecutor.class),
+                mock(ScanRunRepository.class), mock(AuditService.class), new AppProperties(),
+                mock(TransactionTemplate.class), new EndpointClassifier(), adminPathProbe);
+
+        Target target = new Target("t1", "e1", TargetKind.DOMAIN, "zmartrestpro.desss-portfolio.com", "tess");
+        String url = "https://zmartrestpro.desss-portfolio.com/admin";
+        when(adminPathProbe.probe("https://zmartrestpro.desss-portfolio.com")).thenReturn(
+                java.util.List.of(new AdminPathProbe.Finding("/admin", url, 401, "Exists and is protected (HTTP 401).")));
+        when(endpoints.findFirstByTargetIdAndMethodAndUrl("t1", "GET", url)).thenReturn(Optional.empty());
+
+        ReconCrawl crawl1 = new ReconCrawl("c1", "e1", "t1", null, "tess");
+        int[] counts1 = worker.probeAdminPaths(crawl1, target, "https://zmartrestpro.desss-portfolio.com");
+
+        assertEquals(1, counts1[0], "a never-before-seen admin path must count as a new page");
+        assertEquals(1, counts1[1], "a never-before-seen admin path must count as a new endpoint");
+        verify(pages).save(argThat(p -> p.getUrl().equals(url) && "well-known admin-path probe".equals(p.getSourceLinkFrom())));
+
+        DiscoveredEndpoint[] saved = new DiscoveredEndpoint[1];
+        verify(endpoints).save(argThat(e -> { saved[0] = e; return e.getUrl().equals(url) && e.getMethod().equals("GET"); }));
+
+        // A second crawl observing the same admin path must update the existing row, not insert a duplicate.
+        when(endpoints.findFirstByTargetIdAndMethodAndUrl("t1", "GET", url)).thenReturn(Optional.of(saved[0]));
+        when(pages.existsByCrawlIdAndUrl("c2", url)).thenReturn(false);
+        ReconCrawl crawl2 = new ReconCrawl("c2", "e1", "t1", null, "tess");
+        int[] counts2 = worker.probeAdminPaths(crawl2, target, "https://zmartrestpro.desss-portfolio.com");
+
+        assertEquals(0, counts2[1], "an already-known admin endpoint must not be counted as newly discovered again");
     }
 }
