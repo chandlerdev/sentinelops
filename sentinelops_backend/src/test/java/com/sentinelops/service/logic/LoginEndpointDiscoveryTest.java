@@ -69,4 +69,52 @@ class LoginEndpointDiscoveryTest {
         assertFalse(result.endpointFound());
         verifyNoInteractions(http);
     }
+
+    /** Regression: a real engagement target returned HTTP 401 for EVERY /api/* path, real or completely
+     *  made up. The old "first 401 wins" heuristic latched onto the very first common-path guess and
+     *  wasted the whole credential crack on a URL that was never the real login endpoint. */
+    @Test
+    void aBlanket401OnEveryPathIsReportedAsNotFoundRatherThanGuessedWrong() throws Exception {
+        LoginHttpClient http = mock(LoginHttpClient.class);
+        when(http.post(anyString(), anyString())).thenReturn(new LoginHttpClient.Response(401, Map.of(), ""));
+
+        var discovery = new LoginEndpointDiscovery(http);
+        var result = discovery.discover(target("https://app.example.com"));
+
+        assertFalse(result.endpointFound());
+        assertFalse(result.bogusCredsAccepted());
+        assertTrue(result.detail().contains("uniform response"), result.detail());
+    }
+
+    /** A handful of paths sharing a status (e.g. two or three genuinely protected routes) is normal signal,
+     *  not a blanket response - only a broad, many-path pattern should be treated as unreliable. */
+    @Test
+    void aFewPathsSharingTheSameStatusIsStillTrustedAsAFind() throws Exception {
+        LoginHttpClient http = mock(LoginHttpClient.class);
+        when(http.post(anyString(), anyString())).thenReturn(new LoginHttpClient.Response(404, Map.of(), ""));
+        when(http.post(eq("https://app.example.com/api/login"), anyString()))
+                .thenReturn(new LoginHttpClient.Response(401, Map.of(), ""));
+        when(http.post(eq("https://app.example.com/login"), anyString()))
+                .thenReturn(new LoginHttpClient.Response(401, Map.of(), ""));
+
+        var discovery = new LoginEndpointDiscovery(http);
+        var result = discovery.discover(target("https://app.example.com"));
+
+        assertTrue(result.endpointFound());
+        assertEquals("https://app.example.com/api/login", result.loginUrl());
+    }
+
+    @Test
+    void aSegmentedAuthPathLikeCustomerLoginIsAKnownCandidate() throws Exception {
+        LoginHttpClient http = mock(LoginHttpClient.class);
+        when(http.post(anyString(), anyString())).thenReturn(new LoginHttpClient.Response(404, Map.of(), ""));
+        when(http.post(eq("https://app.example.com/api/v1/auth/customer/login"), anyString()))
+                .thenReturn(new LoginHttpClient.Response(401, Map.of(), ""));
+
+        var discovery = new LoginEndpointDiscovery(http);
+        var result = discovery.discover(target("https://app.example.com"));
+
+        assertTrue(result.endpointFound());
+        assertEquals("https://app.example.com/api/v1/auth/customer/login", result.loginUrl());
+    }
 }
