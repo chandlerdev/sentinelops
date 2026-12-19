@@ -126,12 +126,13 @@ class LogicTestServiceTest {
                 businessProbeService, otpProbeService, dependencyManifestService,
                 mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
                 mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
+                mock(com.sentinelops.service.WebAttackProbeService.class),
                 gate, settings, authChecks, idorChecks,
                 mock(IdEnumChecks.class), uploadChecks, businessChecks, mock(OtpChecks.class), dnsChecks, defaultCredChecks,
                 dependencyChecks, mock(com.sentinelops.service.logic.PrivEscChecks.class),
                 mock(com.sentinelops.service.logic.RegistrationChecks.class),
                 mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
-                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class),
+                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class), mock(com.sentinelops.service.logic.WebAttackChecks.class),
                 realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p,
                 mock(CredentialCrackService.class));
     }
@@ -289,13 +290,14 @@ class LogicTestServiceTest {
                 businessProbeService, otpProbeService, dependencyManifestService,
                 mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
                 mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
+                mock(com.sentinelops.service.WebAttackProbeService.class),
                 gate, settings, mock(AuthSessionChecks.class), mock(IdorChecks.class),
                 mock(IdEnumChecks.class), mock(UploadChecks.class), mock(BusinessLogicChecks.class), mock(OtpChecks.class),
                 mock(DnsHygieneChecks.class), mock(DefaultCredentialChecks.class),
                 mock(DependencyChecks.class), mock(com.sentinelops.service.logic.PrivEscChecks.class),
                 mock(com.sentinelops.service.logic.RegistrationChecks.class),
                 mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
-                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class),
+                mock(com.sentinelops.service.logic.MethodDiscoveryChecks.class), mock(com.sentinelops.service.logic.WebAttackChecks.class),
                 realScanExecutor(findings), mock(ScanRunRepository.class), mock(AuditService.class), p,
                 credentialCrackService);
     }
@@ -875,12 +877,14 @@ class LogicTestServiceTest {
                 dependencyManifestService,
                 mock(com.sentinelops.service.PrivEscProbeService.class), mock(com.sentinelops.service.RegistrationProbeService.class),
                 mock(com.sentinelops.service.AuthBypassProbeService.class), mock(com.sentinelops.service.ErrorDisclosureProbeService.class),
+                mock(com.sentinelops.service.WebAttackProbeService.class),
                 gate, mock(SettingsService.class), mock(AuthSessionChecks.class), mock(IdorChecks.class),
                 mock(IdEnumChecks.class), mock(UploadChecks.class), mock(BusinessLogicChecks.class), mock(OtpChecks.class),
                 mock(DnsHygieneChecks.class), mock(DefaultCredentialChecks.class), mock(DependencyChecks.class),
                 mock(com.sentinelops.service.logic.PrivEscChecks.class), mock(com.sentinelops.service.logic.RegistrationChecks.class),
                 mock(com.sentinelops.service.logic.AuthBypassChecks.class), mock(com.sentinelops.service.logic.ErrorDisclosureChecks.class),
-                methodChecks, realScanExecutor(findingRepo), mock(ScanRunRepository.class), mock(AuditService.class), p,
+                methodChecks, mock(com.sentinelops.service.logic.WebAttackChecks.class),
+                realScanExecutor(findingRepo), mock(ScanRunRepository.class), mock(AuditService.class), p,
                 mock(CredentialCrackService.class));
 
         var result = svc.runMethodDiscoveryCheck("e1", "t1", "https://app.example.com/api/items/23", "GET", "tess@x.com");

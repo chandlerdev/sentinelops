@@ -48,7 +48,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
+  const [panel, setPanel] = useState<{ targetId: string; kind: "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "webattack" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
   const vM = useValidation();
   const [gate, setGate] = useState({ category: "WEB", mode: "PASSIVE" });
@@ -1016,6 +1016,62 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     }
   }
 
+  // ---- Web attack probes (Phase 6: CORS/clickjacking/open-redirect/forwarded-host/SSTI/CRLF/SSRF/token-binding) ----
+  const [webAttackProbesList, setWebAttackProbesList] = useState<any[]>([]);
+  const blankWebAttack = {
+    label: "", checkType: "CORS", url: "", httpMethod: "GET", bodyTemplate: "",
+    targetField: "", targetLocation: "QUERY", probeValue: "",
+  };
+  const [webAttackForm, setWebAttackForm] = useState(blankWebAttack);
+  const vWebAttack = useValidation();
+  const [webAttackResult, setWebAttackResult] = useState<Record<string, any>>({});
+  const [webAttackBusy, setWebAttackBusy] = useState<string | null>(null);
+  async function openWebAttack(t: any) {
+    setPanel({ targetId: t.id, kind: "webattack" });
+    setWebAttackForm({ ...blankWebAttack, url: t.baseUrl ? t.baseUrl.replace(/\/$/, "") : `https://${t.value}` });
+    setWebAttackResult({});
+    try {
+      setWebAttackProbesList(await api.webAttackProbes(id, t.id));
+    } catch (e: any) { say("panel", { err: e.message }); }
+  }
+  async function addWebAttack(e: React.FormEvent, t: any) {
+    e.preventDefault();
+    setNotes({});
+    if (!vWebAttack.check({
+      label: { label: "Label", value: webAttackForm.label },
+      url: { label: "URL", value: webAttackForm.url },
+    })) return;
+    const payload = {
+      ...webAttackForm,
+      bodyTemplate: webAttackForm.bodyTemplate || null,
+      targetField: webAttackForm.targetField || null,
+      targetLocation: webAttackForm.targetField ? webAttackForm.targetLocation : null,
+      probeValue: webAttackForm.probeValue || null,
+    };
+    const r = await run("panel", () => api.createWebAttackProbe(id, t.id, payload), "Web attack probe saved.");
+    if (r) {
+      setWebAttackForm({ ...blankWebAttack, url: webAttackForm.url });
+      setWebAttackProbesList(await api.webAttackProbes(id, t.id));
+    }
+  }
+  async function removeWebAttack(t: any, probeId: string) {
+    await run("panel", () => api.deleteWebAttackProbe(id, t.id, probeId), "Web attack probe removed.");
+    setWebAttackProbesList(await api.webAttackProbes(id, t.id));
+  }
+  async function runWebAttack(t: any, probeId: string) {
+    setNotes({});
+    setWebAttackBusy(probeId);
+    try {
+      const r = await api.runWebAttackProbe(id, t.id, probeId);
+      setWebAttackResult({ ...webAttackResult, [probeId]: r });
+      load(); // refresh Findings: even a clean/needs-review result is now recorded there
+    } catch (e: any) {
+      setWebAttackResult({ ...webAttackResult, [probeId]: { error: e.message } });
+    } finally {
+      setWebAttackBusy(null);
+    }
+  }
+
   // ---- OTP / email-verification probes (see PENTEST_COVERAGE_PLAN.md) ----
   const [otpProbesList, setOtpProbesList] = useState<any[]>([]);
   const blankOtp = {
@@ -1255,6 +1311,11 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         <MenuItem onClick={() => { setNotes({}); openBusiness(t); }}>Business logic probes</MenuItem>
                         <MenuItem onClick={() => { setNotes({}); openRegistration(t); }}>Registration abuse probes</MenuItem>
                         <MenuItem onClick={() => { setNotes({}); openOtp(t); }}>OTP probes</MenuItem>
+                      </Menu>
+                    )}
+                    {canWork && t.kind !== "CIDR" && (
+                      <Menu label="Web attacks">
+                        <MenuItem onClick={() => { setNotes({}); openWebAttack(t); }}>CORS / clickjacking / redirect / SSTI / CRLF / SSRF / token binding</MenuItem>
                       </Menu>
                     )}
                   </td>
@@ -2550,6 +2611,116 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     </div>
                     <div style={mr}>
                       <Btn type="submit" small disabled={!businessForm.label.trim() || !businessForm.requestUrl.trim() || !businessForm.bodyTemplate.trim()}>Save probe</Btn>
+                    </div>
+                  </form>
+                  <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
+                </div>
+              )}
+              {panel.kind === "webattack" && (
+                <div style={{ marginTop: 10, fontSize: 13 }}>
+                  <p className="help">
+                    <b>Web attack probes (WATK-01..08).</b> One probe shape, eight check types. CORS and
+                    Clickjacking only need the URL. Open redirect needs a query parameter + the external
+                    redirect target in &quot;Probe value&quot;. Forwarded-host trust only needs the URL. SSTI and
+                    CRLF injection need a field name (+ Query/Body) to inject into — Body also needs a JSON
+                    body template. SSRF needs a field (+ Query/Body, + body template if Body) and a callout
+                    URL in &quot;Probe value&quot; you control and can check for an inbound hit — it is never
+                    auto-confirmed, only flagged for manual review. Token binding needs the header name in
+                    &quot;Field&quot; and the captured token value in &quot;Probe value&quot;.
+                  </p>
+                  {webAttackProbesList.length === 0 && <p style={{ color: colors.muted, margin: "0 0 10px" }}>No web attack probes yet.</p>}
+                  {webAttackProbesList.map((pr) => (
+                    <div key={pr.id} style={{ borderTop: `1px solid ${colors.border}`, padding: "8px 0" }}>
+                      <b>{pr.label}</b> <span style={{ color: colors.muted }}>— {pr.checkType} · {pr.httpMethod} {pr.url}</span>
+                      {(pr.targetField || pr.probeValue) && (
+                        <div style={{ color: colors.muted, fontSize: 12 }}>
+                          {pr.targetField ? `Field: ${pr.targetField} (${pr.targetLocation || "QUERY"}) · ` : ""}
+                          {pr.probeValue ? `Probe value: ${pr.probeValue}` : ""}
+                        </div>
+                      )}
+                      <div style={{ marginTop: 4 }}>
+                        <Btn small kind="ghost" disabled={webAttackBusy === pr.id} onClick={() => runWebAttack(t, pr.id)}>
+                          {webAttackBusy === pr.id ? "Running…" : "Run check"}
+                        </Btn>
+                        <Btn small kind="ghost" onClick={() => removeWebAttack(t, pr.id)}>Remove</Btn>
+                      </div>
+                      {webAttackResult[pr.id] && (
+                        <div style={{ marginTop: 6, fontSize: 12 }}>
+                          {webAttackResult[pr.id].error ? (
+                            <div style={{ color: colors.bad }}>{webAttackResult[pr.id].error}</div>
+                          ) : (
+                            <>
+                              {webAttackResult[pr.id].vulnerableCount > 0 && (
+                                <div style={{ color: colors.bad, fontWeight: 600, marginBottom: 2 }}>
+                                  {webAttackResult[pr.id].vulnerableCount} confirmed finding(s) added below.
+                                </div>
+                              )}
+                              {webAttackResult[pr.id].checks.map((c: any) => (
+                                <div key={c.checkId} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                                  <span style={{
+                                    color: c.verdict === "VULNERABLE" ? colors.bad : c.verdict === "NOT_VULNERABLE" ? colors.ok : colors.warn,
+                                    fontWeight: 600, minWidth: 130,
+                                  }}>{c.verdict.replace("_", " ")}</span>
+                                  <span><b>{c.checkId}</b> {c.title}{c.description ? ` — ${c.description}` : ""}</span>
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  <form onSubmit={(e) => addWebAttack(e, t)} noValidate className="sep">
+                    <strong>Add a web attack probe</strong>
+                    <div style={{ height: 10 }} />
+                    <Grid min={200}>
+                      <Field label="Label" required error={vWebAttack.errors.label} hint="e.g. Checkout CORS">
+                        <input value={webAttackForm.label} onChange={(e) => { setWebAttackForm({ ...webAttackForm, label: e.target.value }); vWebAttack.clear("label"); }} />
+                      </Field>
+                      <Field label="Check type">
+                        <select value={webAttackForm.checkType} onChange={(e) => setWebAttackForm({ ...webAttackForm, checkType: e.target.value })}>
+                          <option value="CORS">CORS</option>
+                          <option value="CLICKJACKING">Clickjacking</option>
+                          <option value="OPEN_REDIRECT">Open redirect</option>
+                          <option value="FORWARDED_HOST">Forwarded-host trust</option>
+                          <option value="SSTI">Server-side template injection</option>
+                          <option value="CRLF">CRLF / header injection</option>
+                          <option value="SSRF">SSRF</option>
+                          <option value="TOKEN_BINDING">Token binding</option>
+                        </select>
+                      </Field>
+                      <Field label="URL" required error={vWebAttack.errors.url}>
+                        <input value={webAttackForm.url} onChange={(e) => { setWebAttackForm({ ...webAttackForm, url: e.target.value }); vWebAttack.clear("url"); }} />
+                      </Field>
+                      <Field label="Method">
+                        <select value={webAttackForm.httpMethod} onChange={(e) => setWebAttackForm({ ...webAttackForm, httpMethod: e.target.value })}>
+                          <option value="GET">GET</option>
+                          <option value="POST">POST</option>
+                          <option value="PUT">PUT</option>
+                          <option value="DELETE">DELETE</option>
+                        </select>
+                      </Field>
+                      <Field label="Field" hint="Query param / JSON field / header name, depending on check type">
+                        <input value={webAttackForm.targetField} onChange={(e) => setWebAttackForm({ ...webAttackForm, targetField: e.target.value })} />
+                      </Field>
+                      <Field label="Field location">
+                        <select value={webAttackForm.targetLocation} onChange={(e) => setWebAttackForm({ ...webAttackForm, targetLocation: e.target.value })}>
+                          <option value="QUERY">Query parameter</option>
+                          <option value="BODY">JSON body field</option>
+                        </select>
+                      </Field>
+                      <Field label="Probe value" hint="Redirect target / callout URL / token value, depending on check type">
+                        <input value={webAttackForm.probeValue} onChange={(e) => setWebAttackForm({ ...webAttackForm, probeValue: e.target.value })} />
+                      </Field>
+                    </Grid>
+                    <div style={{ marginTop: 10 }}>
+                      <Field label="Body template" hint="Optional: a valid JSON object, used when Field location is Body">
+                        <textarea rows={4} style={{ fontFamily: "monospace", fontSize: 12.5 }} value={webAttackForm.bodyTemplate}
+                                  onChange={(e) => setWebAttackForm({ ...webAttackForm, bodyTemplate: e.target.value })} />
+                      </Field>
+                    </div>
+                    <div style={mr}>
+                      <Btn type="submit" small disabled={!webAttackForm.label.trim() || !webAttackForm.url.trim()}>Save probe</Btn>
                     </div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>

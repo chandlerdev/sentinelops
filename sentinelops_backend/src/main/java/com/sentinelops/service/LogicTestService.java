@@ -18,6 +18,7 @@ import com.sentinelops.service.logic.OtpChecks;
 import com.sentinelops.service.logic.PrivEscChecks;
 import com.sentinelops.service.logic.RegistrationChecks;
 import com.sentinelops.service.logic.UploadChecks;
+import com.sentinelops.service.logic.WebAttackChecks;
 import com.sentinelops.service.scanner.NormalizedFinding;
 import com.sentinelops.util.SecretBox;
 import org.springframework.security.access.AccessDeniedException;
@@ -103,6 +104,10 @@ public class LogicTestService {
             return new CheckView(r.checkId(), r.title(), r.verdict().name(),
                     r.verdict() == MethodDiscoveryChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
         }
+        static CheckView fromWebAttack(WebAttackChecks.Result r) {
+            return new CheckView(r.checkId(), r.title(), r.verdict().name(),
+                    r.verdict() == WebAttackChecks.Verdict.VULNERABLE ? r.severity().name() : null, r.description());
+        }
         /** npm's own advisory database already confirms these; every entry is reported, never a 3-state guess. */
         static CheckView fromDependency(NormalizedFinding f) {
             return new CheckView("npm-advisory", f.title(), "VULNERABLE", f.severity().name(), f.description());
@@ -130,6 +135,7 @@ public class LogicTestService {
     private final RegistrationProbeService registrationProbes;
     private final AuthBypassProbeService authBypassProbes;
     private final ErrorDisclosureProbeService errorDisclosureProbes;
+    private final WebAttackProbeService webAttackProbes;
     private final AuthorizationGateService gate;
     private final SettingsService settings;
     private final AuthSessionChecks authChecks;
@@ -146,6 +152,7 @@ public class LogicTestService {
     private final AuthBypassChecks authBypassChecks;
     private final ErrorDisclosureChecks errorDisclosureChecks;
     private final MethodDiscoveryChecks methodDiscoveryChecks;
+    private final WebAttackChecks webAttackChecks;
     private final ScanExecutor scanExecutor;
     private final ScanRunRepository scanRuns;
     private final AuditService audit;
@@ -158,6 +165,7 @@ public class LogicTestService {
                             DependencyManifestService dependencyManifests,
                             PrivEscProbeService privEscProbes, RegistrationProbeService registrationProbes,
                             AuthBypassProbeService authBypassProbes, ErrorDisclosureProbeService errorDisclosureProbes,
+                            WebAttackProbeService webAttackProbes,
                             AuthorizationGateService gate, SettingsService settings, AuthSessionChecks authChecks,
                             IdorChecks idorChecks, IdEnumChecks idEnumChecks, UploadChecks uploadChecks,
                             BusinessLogicChecks businessChecks,
@@ -165,7 +173,7 @@ public class LogicTestService {
                             DefaultCredentialChecks defaultCredentialChecks, DependencyChecks dependencyChecks,
                             PrivEscChecks privEscChecks, RegistrationChecks registrationChecks,
                             AuthBypassChecks authBypassChecks, ErrorDisclosureChecks errorDisclosureChecks,
-                            MethodDiscoveryChecks methodDiscoveryChecks,
+                            MethodDiscoveryChecks methodDiscoveryChecks, WebAttackChecks webAttackChecks,
                             ScanExecutor scanExecutor, ScanRunRepository scanRuns, AuditService audit, AppProperties props,
                             CredentialCrackService credentialCrackService) {
         this.identityLookup = identityLookup;
@@ -179,6 +187,7 @@ public class LogicTestService {
         this.registrationProbes = registrationProbes;
         this.authBypassProbes = authBypassProbes;
         this.errorDisclosureProbes = errorDisclosureProbes;
+        this.webAttackProbes = webAttackProbes;
         this.gate = gate;
         this.settings = settings;
         this.authChecks = authChecks;
@@ -195,6 +204,7 @@ public class LogicTestService {
         this.authBypassChecks = authBypassChecks;
         this.errorDisclosureChecks = errorDisclosureChecks;
         this.methodDiscoveryChecks = methodDiscoveryChecks;
+        this.webAttackChecks = webAttackChecks;
         this.scanExecutor = scanExecutor;
         this.scanRuns = scanRuns;
         this.audit = audit;
@@ -787,5 +797,47 @@ public class LogicTestService {
                 "url=" + url + " vulnerable=" + vulnerableCount);
 
         return new RunResult(run.getId(), List.of(CheckView.fromMethodDiscovery(r)), vulnerableCount);
+    }
+
+    /**
+     * WATK-01..08: CORS, clickjacking, open redirect, forwarded-host trust, SSTI, CRLF injection, SSRF and
+     * secondary-token-binding probes (see {@link WebAttackChecks} and PENTEST_COVERAGE_PLAN.md). Which of
+     * the eight runs is decided entirely by the probe's own checkType; every other field it carries
+     * (bodyTemplate/targetField/targetLocation/probeValue) only matters to the checkTypes that use it.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public RunResult runWebAttackCheck(String engagementId, String targetId, String probeId, String actor) {
+        Target target = webAttackProbes.target(engagementId, targetId);
+        WebAttackProbe p = webAttackProbes.probe(targetId, probeId);
+
+        var g = checkIntrusiveGate(engagementId, targetId);
+        if (g.denyReason() != null) {
+            audit.record(actor, "logic.web_attack_check", "Target", targetId, "probe=" + p.getLabel() + " denied: " + g.denyReason());
+            throw new AccessDeniedException("Not permitted: " + g.denyReason());
+        }
+
+        WebAttackChecks.Result r = switch (p.getCheckType()) {
+            case "CORS" -> webAttackChecks.checkCors(p.getHttpMethod(), p.getUrl());
+            case "CLICKJACKING" -> webAttackChecks.checkClickjacking(p.getUrl());
+            case "OPEN_REDIRECT" -> webAttackChecks.checkOpenRedirect(p.getUrl(), p.getTargetField(), p.getProbeValue());
+            case "FORWARDED_HOST" -> webAttackChecks.checkForwardedHostTrust(p.getUrl());
+            case "SSTI" -> webAttackChecks.checkSsti(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation());
+            case "CRLF" -> webAttackChecks.checkCrlfInjection(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation());
+            case "SSRF" -> webAttackChecks.checkSsrf(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation(), p.getProbeValue());
+            case "TOKEN_BINDING" -> webAttackChecks.checkTokenBinding(p.getHttpMethod(), p.getUrl(), p.getTargetField(), p.getProbeValue());
+            default -> throw new IllegalStateException("Unknown checkType: " + p.getCheckType());
+        };
+
+        NormalizedFinding toRecord = new NormalizedFinding(verdictRuleId("webattack-", r.checkId(), r.verdict()),
+                verdictTitle(r.verdict(), r.title()), r.severity(), verdictLocation(p.getLabel(), r.location()),
+                verdictDescription(r.verdict(), r.description()), verdictRemediation(r.verdict(), r.remediation()), null);
+        int vulnerableCount = r.verdict() == WebAttackChecks.Verdict.VULNERABLE ? 1 : 0;
+
+        ScanRun run = newRun(engagementId, targetId, g.result().authorization().getId(), target, g.result().addresses(), "webattack-logic", ScanCategory.WEB, ScanMode.ACTIVE);
+        finishRun(run, target, "webattack-logic", ScanMode.ACTIVE, List.of(toRecord), actor, "logic.web_attack_check",
+                "probe=" + p.getLabel() + " checkType=" + p.getCheckType() + " vulnerable=" + vulnerableCount);
+
+        return new RunResult(run.getId(), List.of(CheckView.fromWebAttack(r)), vulnerableCount);
     }
 }

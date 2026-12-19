@@ -291,6 +291,15 @@ export const api = {
   runBusinessProbe: (id: string, tid: string, probeId: string) =>
     post(`/engagements/${id}/targets/${tid}/business-probes/${probeId}/run`),
 
+  // Phase 6 (WATK-01..08): CORS, clickjacking, open redirect, forwarded-host trust, SSTI, CRLF
+  // injection, SSRF and secondary-token-binding probes.
+  webAttackProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/web-attack-probes`),
+  createWebAttackProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/web-attack-probes`, p),
+  deleteWebAttackProbe: (id: string, tid: string, probeId: string) =>
+    del(`/engagements/${id}/targets/${tid}/web-attack-probes/${probeId}`),
+  runWebAttackProbe: (id: string, tid: string, probeId: string) =>
+    post(`/engagements/${id}/targets/${tid}/web-attack-probes/${probeId}/run`),
+
   // OTP / email-verification probes: response leak (OTP-01), wrong code accepted (OTP-02), reuse (OTP-03), expiry (OTP-04).
   otpProbes: (id: string, tid: string) => request<any[]>(`/engagements/${id}/targets/${tid}/otp-probes`),
   createOtpProbe: (id: string, tid: string, p: any) => post(`/engagements/${id}/targets/${tid}/otp-probes`, p),

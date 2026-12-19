@@ -97,11 +97,13 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/schedules/*", "/api/engagements/*/targets/*/credential",
                         "/api/engagements/*/targets/*/identities/*", "/api/engagements/*/targets/*/idor-probes/*",
                         "/api/engagements/*/targets/*/upload-probes/*", "/api/engagements/*/targets/*/business-probes/*",
-                        "/api/engagements/*/targets/*/dependency-manifests/*").hasAnyRole("TESTER", "MANAGER", "ADMIN")
+                        "/api/engagements/*/targets/*/dependency-manifests/*",
+                        "/api/engagements/*/targets/*/web-attack-probes/*").hasAnyRole("TESTER", "MANAGER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/engagements/*/targets/*/credential", "/api/engagements/*/schedules",
                         "/api/engagements/*/targets/*/identities", "/api/engagements/*/targets/*/idor-probes",
                         "/api/engagements/*/targets/*/upload-probes", "/api/engagements/*/targets/*/business-probes",
-                        "/api/engagements/*/targets/*/dependency-manifests").hasAnyRole("TESTER", "MANAGER", "ADMIN")
+                        "/api/engagements/*/targets/*/dependency-manifests",
+                        "/api/engagements/*/targets/*/web-attack-probes").hasAnyRole("TESTER", "MANAGER", "ADMIN")
                 .anyRequest().authenticated()
             )
             .headers(h -> h
