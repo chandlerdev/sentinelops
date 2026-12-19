@@ -363,6 +363,7 @@ public final class ReconRunnerMain {
 
                 String url = request.url();
                 if (!OriginAllowlist.isAllowedOrigin(url, config.allowedOrigins)) return;
+                if (isFrameworkPagePrefetch(url)) return; // e.g. Next.js RSC segment fetch, not a real API call
                 String method = request.method();
                 String dedupeKey = method + " " + url;
                 if (!seenEndpoints.add(dedupeKey)) return;
@@ -401,6 +402,23 @@ public final class ReconRunnerMain {
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    /** Next.js (and similar SPA router) client-side navigations prefetch the next route's content via a
+     *  plain {@code fetch()} call, which Playwright reports with resourceType "fetch" exactly like a real
+     *  API call - and the browser/app happily attaches the same auth header/cookie it sends everywhere
+     *  else on the site. Counting that as "this endpoint requires authentication" is wrong: it is a public
+     *  PAGE route (e.g. the homepage, "/menu", "/reserve"), not a credential-gated API, and treating it as
+     *  one produces a false "reachable with no session" finding for every such page. Next.js marks these
+     *  requests with a "_rsc" query parameter; skip them rather than recording them as API endpoints. */
+    static boolean isFrameworkPagePrefetch(String url) {
+        String query = safeQueryString(url);
+        if (query == null) return false;
+        for (String param : query.split("&")) {
+            String name = param.indexOf('=') >= 0 ? param.substring(0, param.indexOf('=')) : param;
+            if ("_rsc".equals(name)) return true;
+        }
+        return false;
     }
 
     /** Walks a JSON response body (bounded depth/breadth) for field NAMES that suggest the endpoint is
