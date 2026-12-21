@@ -821,7 +821,7 @@ public class LogicTestService {
             case "CORS" -> webAttackChecks.checkCors(p.getHttpMethod(), p.getUrl());
             case "CLICKJACKING" -> webAttackChecks.checkClickjacking(p.getUrl());
             case "OPEN_REDIRECT" -> webAttackChecks.checkOpenRedirect(p.getUrl(), p.getTargetField(), p.getProbeValue());
-            case "FORWARDED_HOST" -> webAttackChecks.checkForwardedHostTrust(p.getUrl());
+            case "FORWARDED_HOST" -> webAttackChecks.checkForwardedHostTrust(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate());
             case "SSTI" -> webAttackChecks.checkSsti(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation());
             case "CRLF" -> webAttackChecks.checkCrlfInjection(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation());
             case "SSRF" -> webAttackChecks.checkSsrf(p.getHttpMethod(), p.getUrl(), p.getBodyTemplate(), p.getTargetField(), p.getTargetLocation(), p.getProbeValue());

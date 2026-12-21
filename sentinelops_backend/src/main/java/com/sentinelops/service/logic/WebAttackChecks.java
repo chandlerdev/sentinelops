@@ -157,13 +157,19 @@ public class WebAttackChecks {
     // ---- WATK-04: forwarded-host trust -------------------------------------------------------------------
 
     public Result checkForwardedHostTrust(String url) {
+        return checkForwardedHostTrust("GET", url, null);
+    }
+
+    public Result checkForwardedHostTrust(String method, String url, String bodyTemplate) {
         String checkId = "WATK-04", title = "Server trusts a client-supplied X-Forwarded-Host header";
         String canaryHost = "sentinelops-forwarded-host-canary.invalid";
+        String httpMethod = (method == null || method.isBlank()) ? "GET" : method;
         WebAttackHttpClient.Result baseline;
         WebAttackHttpClient.Result probed;
         try {
-            baseline = http.send("GET", url, null, Map.of());
-            probed = http.send("GET", url, null, Map.of("X-Forwarded-Host", canaryHost, "X-Forwarded-Proto", "https"));
+            baseline = http.send(httpMethod, url, bodyTemplate, Map.of());
+            probed = http.send(httpMethod, url, bodyTemplate,
+                    Map.of("X-Forwarded-Host", canaryHost, "X-Forwarded-Proto", "https"));
         } catch (Exception ex) {
             return Result.review(checkId, title, url, "The request could not be sent: " + ex.getClass().getSimpleName());
         }
