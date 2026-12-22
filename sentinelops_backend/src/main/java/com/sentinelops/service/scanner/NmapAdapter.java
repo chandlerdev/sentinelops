@@ -14,10 +14,12 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Nmap TCP connect scan of the top 100 ports. Connect scan only (no raw packets, no extra capabilities).
@@ -55,19 +57,20 @@ public class NmapAdapter implements ScannerAdapter {
         return c;
     }
 
+    /** Nmap's own, subset-free doctype - no entity declarations, nothing to exploit. Anything else (an
+     *  internal subset, a different root name) is left alone and still hits disallow-doctype-decl below. */
+    private static final Pattern NMAP_DOCTYPE = Pattern.compile("<!DOCTYPE\\s+nmaprun\\s*>");
+
     @Override
     public List<NormalizedFinding> parse(Path outDir, ScanContext ctx) throws IOException {
-        byte[] bytes = ScannerAdapter.readCapped(outDir.resolve(outputFile()));
+        byte[] raw = ScannerAdapter.readCapped(outDir.resolve(outputFile()));
+        byte[] bytes = NMAP_DOCTYPE.matcher(new String(raw, StandardCharsets.UTF_8)).replaceFirst("")
+                .getBytes(StandardCharsets.UTF_8);
         Document doc;
         try {
-            // Nmap's own -oX output always starts with a bare "<!DOCTYPE nmaprun>" (no external subset), so a
-            // blanket disallow-doctype-decl rejects every legitimate report. XXE is still closed off by refusing
-            // to load or expand any external entity/DTD instead.
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            f.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             f.setXIncludeAware(false);
             f.setExpandEntityReferences(false);
             doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
