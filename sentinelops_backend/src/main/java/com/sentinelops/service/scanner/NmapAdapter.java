@@ -60,9 +60,14 @@ public class NmapAdapter implements ScannerAdapter {
         byte[] bytes = ScannerAdapter.readCapped(outDir.resolve(outputFile()));
         Document doc;
         try {
+            // Nmap's own -oX output always starts with a bare "<!DOCTYPE nmaprun>" (no external subset), so a
+            // blanket disallow-doctype-decl rejects every legitimate report. XXE is still closed off by refusing
+            // to load or expand any external entity/DTD instead.
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            f.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
             f.setXIncludeAware(false);
             f.setExpandEntityReferences(false);
             doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
