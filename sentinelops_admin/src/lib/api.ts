@@ -325,12 +325,6 @@ export const api = {
 
   targets: (id: string) => request<any[]>(`/engagements/${id}/targets`),
   registerTarget: (id: string, p: any) => post(`/engagements/${id}/targets`, p),
-  startVerification: (id: string, targetId: string, method: string) =>
-    post(`/engagements/${id}/targets/${targetId}/verification`, { method }),
-  checkVerification: (id: string, targetId: string) =>
-    post(`/engagements/${id}/targets/${targetId}/verification/check`),
-  manualApproval: (id: string, targetId: string, p: any) =>
-    post(`/engagements/${id}/targets/${targetId}/verification/manual`, p),
   gateCheck: (id: string, targetId: string, category: string, mode: string) =>
     post(`/engagements/${id}/targets/${targetId}/gate-check`, { category, mode }),
   // "Run everything": chains WEB/API/TLS (or NETWORK for a range) scans + login/auth/default-creds checks for one target.

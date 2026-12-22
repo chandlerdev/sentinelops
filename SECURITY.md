@@ -12,17 +12,15 @@ This document lists the controls built into SentinelOps v2 and where they live.
 - **Uniform login failure** — the API never reveals whether an email exists. `web/AuthController`.
 
 ## Target authorization and scope (Phase 1)
-- **Verify, then authorize, then scan.** Registering a target gives no permission. Ownership is proven (DNS TXT / HTTP
-  file / recorded owner + network-team approval) and expires; a signed authorization with a window, permitted methods and
-  exclusions is a separate requirement. `service/AuthorizationGateService`.
+- **Authorize, then scan.** Registering a target gives no permission. A signed, out-of-band authorization
+  (window, permitted methods, exclusions) is the authorization-of-record and the only requirement before a
+  scan may run. `service/AuthorizationGateService`.
 - **Address policy at every use.** DNS is resolved fresh at registration, at every gate check and when a scan executes;
   every resolved address must pass `service/ScopeValidator` (no loopback, private, link-local/metadata, multicast,
   reserved, IPv6 local, this server, or configured addresses). A record that is changed to point inside the network after
   approval is caught.
 - **Lab exception is narrow:** ADMIN-registered lab target + allowlisted host + inside the lab CIDR + lab feature
   enabled + a signed authorization. It never relaxes the rules for any other target.
-- **SSRF-safe verification:** the HTTP-file check refuses hosts resolving to forbidden addresses, never follows
-  redirects, and reads at most 1 KiB. DNS checks use independent resolvers.
 - **Active scanning needs three things:** the authorization allows it, an ADMIN switched the global DB setting on
   (default off), and ACTIVE was requested; anything else is PASSIVE.
 - **Four-eyes approval** (configurable): the approver of an authorization must differ from the requester.

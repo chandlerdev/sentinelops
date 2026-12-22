@@ -18,7 +18,7 @@ public class JdkMethodDiscoveryHttpClient implements MethodDiscoveryHttpClient {
     private final Duration timeout;
 
     public JdkMethodDiscoveryHttpClient(AppProperties props) {
-        this.timeout = Duration.ofSeconds(props.getVerification().getHttpTimeoutSeconds());
+        this.timeout = Duration.ofSeconds(props.getProbe().getHttpTimeoutSeconds());
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(timeout)

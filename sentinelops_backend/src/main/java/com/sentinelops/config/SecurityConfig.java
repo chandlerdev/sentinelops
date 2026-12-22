@@ -76,8 +76,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/audit/**").hasAnyRole("ADMIN", "MANAGER")
                 // Clients and engagements: managers/admins create; everyone authenticated reads (object-level checks in services)
                 .requestMatchers(HttpMethod.POST, "/api/clients", "/api/engagements").hasAnyRole("MANAGER", "ADMIN")
-                // Targets and ownership verification
-                .requestMatchers(HttpMethod.POST, "/api/engagements/*/targets/*/verification/manual").hasAnyRole("MANAGER", "ADMIN")
+                // Targets
                 .requestMatchers(HttpMethod.POST, "/api/engagements/*/targets/**").hasAnyRole("TESTER", "MANAGER", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/engagements/*/targets").hasAnyRole("TESTER", "MANAGER", "ADMIN")
                 // Authorization workflow: tester proposes/submits; manager/admin decides

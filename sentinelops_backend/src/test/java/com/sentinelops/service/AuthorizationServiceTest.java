@@ -48,8 +48,6 @@ class AuthorizationServiceTest {
         when(engagementRepo.findById("e1")).thenReturn(Optional.of(engagement));
 
         verifiedTarget = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tester");
-        verifiedTarget.setVerificationStatus(TargetStatus.VERIFIED);
-        verifiedTarget.setVerificationExpiresAt(now.plus(Duration.ofDays(20)));
         when(targetRepo.findById("t1")).thenReturn(Optional.of(verifiedTarget));
 
         when(authRepo.save(any())).thenAnswer(i -> {
@@ -137,16 +135,6 @@ class AuthorizationServiceTest {
         Authorization a = goodDraft();
         service.submit(a.getId(), "tester@x.com");
         assertEquals(AuthStatus.SIGNED, service.approve(a.getId(), null, "tester@x.com").getStatus());
-    }
-
-    @Test
-    void cannotApproveWhileATargetIsUnverified() {
-        verifiedTarget.setVerificationStatus(TargetStatus.UNVERIFIED);
-        Authorization a = goodDraft();
-        service.submit(a.getId(), "tester@x.com");
-        var ex = assertThrows(IllegalStateException.class, () -> service.approve(a.getId(), null, "manager@x.com"));
-        assertTrue(ex.getMessage().contains("not verified"));
-        assertEquals(AuthStatus.PENDING_APPROVAL, a.getStatus());
     }
 
     @Test

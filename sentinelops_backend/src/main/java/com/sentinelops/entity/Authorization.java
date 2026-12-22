@@ -8,9 +8,9 @@ import java.util.stream.Collectors;
 
 /**
  * The control point of the platform. An authorization belongs to an engagement and covers a set of
- * verified targets for a time window and a set of permitted assessment methods.
+ * targets for a time window and a set of permitted assessment methods.
  * A scan may only run when a matching authorization is SIGNED, in-window, not expired, covers the target,
- * and the target is not excluded. Ownership verification alone is NOT permission to test.
+ * and the target is not excluded.
  */
 @Entity
 @Table(name = "authorization_record")

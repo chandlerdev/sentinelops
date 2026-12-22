@@ -51,7 +51,7 @@ export default function Login() {
           </svg>
         </div>
         <h1>Sign in to SentinelOps</h1>
-        <p className="page-sub" style={{ fontSize: 13 }}>Authorized security assessments. Nothing is scanned without verification and a signed authorization.</p>
+        <p className="page-sub" style={{ fontSize: 13 }}>Authorized security assessments. Nothing is scanned without a signed authorization.</p>
         <form onSubmit={submit} noValidate style={{ display: "grid", gap: 16, marginTop: 18 }}>
           <Field label="Email" required error={v.errors.email}>
             <input type="email" autoComplete="username" value={email} placeholder="you@company.com"

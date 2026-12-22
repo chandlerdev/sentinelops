@@ -24,7 +24,7 @@ public class JdkAdminPathHttpClient implements AdminPathHttpClient {
     private final Duration timeout;
 
     public JdkAdminPathHttpClient(AppProperties props) {
-        this.timeout = Duration.ofSeconds(props.getVerification().getHttpTimeoutSeconds());
+        this.timeout = Duration.ofSeconds(props.getProbe().getHttpTimeoutSeconds());
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(timeout)

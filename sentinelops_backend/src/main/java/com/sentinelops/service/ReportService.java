@@ -132,13 +132,10 @@ public class ReportService {
         // ---- scope ----
         doc.add(spacer(10));
         doc.add(new Paragraph("2. Scope and authorization", H2));
-        PdfPTable tt = table(4, new float[]{3f, 1f, 1.4f, 2.4f});
-        header(tt, "Target", "Type", "Ownership", "Verified until");
-        Instant n = Instant.now();
+        PdfPTable tt = table(3, new float[]{3f, 1f, 1.4f});
+        header(tt, "Target", "Type", "Lab asset");
         for (Target t : ts) {
-            String own = t.isLab() ? "Lab asset" : t.isVerifiedAt(n) ? "Verified" : "Not verified";
-            row(tt, t.getValue(), t.getKind().name(), own,
-                    t.getVerificationExpiresAt() == null ? "-" : TS.format(t.getVerificationExpiresAt()));
+            row(tt, t.getValue(), t.getKind().name(), t.isLab() ? "Yes" : "No");
         }
         doc.add(tt);
         doc.add(spacer(6));

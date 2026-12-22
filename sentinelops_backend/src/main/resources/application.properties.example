@@ -37,12 +37,10 @@ sentinelops.scan.lab.enabled=false
 sentinelops.scan.lab.cidrs=172.28.0.0/24
 sentinelops.scan.lab.hosts=juice-shop
 
-# ---------- Target ownership verification ----------
+# ---------- Shared probe config (SPF/DMARC TXT lookup, logic-check HTTP clients) ----------
 # Independent DNS servers used for the TXT check (empty = the server's own resolver)
-sentinelops.verification.dns-servers=1.1.1.1,8.8.8.8
-sentinelops.verification.challenge-hours=72
-sentinelops.verification.valid-days=30
-sentinelops.verification.http-timeout-seconds=8
+sentinelops.probe.dns-servers=1.1.1.1,8.8.8.8
+sentinelops.probe.http-timeout-seconds=8
 
 # ---------- Fixed settings (same on every site) ----------
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver

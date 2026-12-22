@@ -42,7 +42,7 @@ export default function Home() {
   return (
     <main className="page">
       <h1>Engagements</h1>
-      <p className="page-sub">Authorized security assessments. No target is scanned without verification and a signed authorization.</p>
+      <p className="page-sub">Authorized security assessments. No target is scanned without a signed authorization.</p>
       <Msg err={loadErr} />
 
       <div style={{ display: "grid", gap: 12, marginTop: 18 }}>

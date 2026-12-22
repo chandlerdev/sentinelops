@@ -80,15 +80,6 @@ class AuthorizationGateServiceTest {
     }
 
     @Test
-    void verificationStatusNoLongerAffectsTheGate() {
-        // Domain ownership verification is deliberately not part of this gate - the signed authorization
-        // (obtained out-of-band) is the authorization-of-record. An unverified/never-verified target is
-        // still scannable once a signed authorization covers it.
-        target.setVerificationStatus(TargetStatus.UNVERIFIED);
-        assertTrue(eval(ScanCategory.WEB).allowed());
-    }
-
-    @Test
     void noSignedAuthorizationIsDenied() {
         when(authRepo.findByEngagementIdAndStatus(ENG, AuthStatus.SIGNED)).thenReturn(List.of());
         var r = eval(ScanCategory.WEB);

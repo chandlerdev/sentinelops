@@ -48,9 +48,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
   const [tForm, setTForm] = useState({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   const vT = useValidation();
   // per-target panel
-  const [panel, setPanel] = useState<{ targetId: string; kind: "manual" | "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "webattack" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
-  const [manual, setManual] = useState({ approverName: "", approverContact: "", networkAckBy: "", evidenceRef: "", notes: "" });
-  const vM = useValidation();
+  const [panel, setPanel] = useState<{ targetId: string; kind: "gate" | "creds" | "identities" | "idor" | "idenum" | "privesc" | "registration" | "authbypass" | "errdisclosure" | "upload" | "business" | "webattack" | "otp" | "deps" | "runall" | "recon" | "inventory" | "flow" } | null>(null);
   const [gate, setGate] = useState({ category: "WEB", mode: "PASSIVE" });
   const [gateResult, setGateResult] = useState<any>(null);
   // authorization form
@@ -120,18 +118,6 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     if (r) setTForm({ value: "", baseUrl: "", label: "", lab: false, sharedHostException: false });
   }
 
-  async function submitManual(e: React.FormEvent, t: any) {
-    e.preventDefault();
-    setNotes({});
-    if (!vM.check({
-      approverName: { label: "System owner name", value: manual.approverName },
-      approverContact: { label: "Owner contact", value: manual.approverContact },
-      networkAckBy: { label: "Network team acknowledged by", value: manual.networkAckBy },
-      evidenceRef: { label: "Evidence reference", value: manual.evidenceRef },
-    })) return;
-    const r = await run("panel", () => api.manualApproval(id, t.id, manual), "Ownership approval recorded.");
-    if (r) { setPanel(null); say("register", { ok: "Ownership approval recorded." }); }
-  }
   async function doGate(t: any) {
     const r = await run("panel", () => api.gateCheck(id, t.id, gate.category, gate.mode));
     if (r) setGateResult(r);
@@ -1280,9 +1266,6 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     {t.baseUrl && <div style={{ color: colors.muted, fontSize: 12 }}>{t.baseUrl}</div>}</td>
                   <td>{t.kind}</td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    {canDecide(role) && t.kind !== "DOMAIN" && t.status !== "LAB" && (
-                      <Btn small kind="ghost" onClick={() => { vM.reset(); setNotes({}); setPanel({ targetId: t.id, kind: "manual" }); }}>Record owner approval</Btn>
-                    )}
                     {canWork && <Btn small kind="ghost" onClick={() => { setGateResult(null); setDnsResult(null); setNotes({}); setPanel({ targetId: t.id, kind: "gate" }); }}>Gate check</Btn>}
                     {canWork && <Btn small onClick={() => { setNotes({}); openRunAll(t); }}>Run everything</Btn>}
                     {canWork && t.kind !== "CIDR" && (
@@ -1556,20 +1539,6 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                     </table>
                   )}
                 </div>
-              )}
-              {panel.kind === "manual" && (
-                <form onSubmit={(e) => submitManual(e, t)} noValidate style={{ marginTop: 10 }}>
-                  <Grid min={220}>
-                    <Field label="System owner name" required error={vM.errors.approverName}><input value={manual.approverName} onChange={(e) => { setManual({ ...manual, approverName: e.target.value }); vM.clear("approverName"); }} /></Field>
-                    <Field label="Owner contact" required error={vM.errors.approverContact}><input value={manual.approverContact} onChange={(e) => { setManual({ ...manual, approverContact: e.target.value }); vM.clear("approverContact"); }} /></Field>
-                    <Field label="Network team acknowledged by" required error={vM.errors.networkAckBy}><input value={manual.networkAckBy} onChange={(e) => { setManual({ ...manual, networkAckBy: e.target.value }); vM.clear("networkAckBy"); }} /></Field>
-                    <Field label="Evidence reference" required error={vM.errors.evidenceRef} hint="Ticket or e-mail id"><input value={manual.evidenceRef} onChange={(e) => { setManual({ ...manual, evidenceRef: e.target.value }); vM.clear("evidenceRef"); }} /></Field>
-                  </Grid>
-                  <div style={mr}>
-                    <Btn type="submit" small disabled={!manual.approverName.trim() || !manual.approverContact.trim() || !manual.networkAckBy.trim() || !manual.evidenceRef.trim()}>Record approval</Btn>
-                    <Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Cancel</Btn>
-                  </div>
-                </form>
               )}
               {panel.kind === "creds" && (
                 <div style={{ marginTop: 10, fontSize: 13 }}>

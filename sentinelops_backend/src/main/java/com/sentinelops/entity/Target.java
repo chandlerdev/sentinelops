@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 
 import java.time.Instant;
 
-/** A domain, IP address or CIDR range registered in an engagement. Never scanned until verified and authorized. */
+/** A domain, IP address or CIDR range registered in an engagement. Never scanned until authorized. */
 @Entity
 @Table(name = "target")
 public class Target {
@@ -42,22 +42,11 @@ public class Target {
 
     /**
      * Explicitly authorized even though it resolves to this server itself (e.g. another of our own apps
-     * sharing this box). Only ADMIN can set this. Ownership verification is still required as normal -
-     * this only lifts the "this is our own server" address check, never a generic private/loopback/
-     * link-local/metadata/reserved range.
+     * sharing this box). Only ADMIN can set this. This only lifts the "this is our own server" address
+     * check, never a generic private/loopback/link-local/metadata/reserved range.
      */
     @Column(name = "shared_host_exception", nullable = false)
     private boolean sharedHostException = false;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "verification_status", nullable = false, length = 16)
-    private TargetStatus verificationStatus = TargetStatus.UNVERIFIED;
-
-    @Column(name = "verified_at")
-    private Instant verifiedAt;
-
-    @Column(name = "verification_expires_at")
-    private Instant verificationExpiresAt;
 
     @Column(name = "created_by", nullable = false)
     private String createdBy;
@@ -73,17 +62,6 @@ public class Target {
         this.kind = kind;
         this.value = value;
         this.createdBy = createdBy;
-    }
-
-    /** True only while the ownership verification is still within its validity period. */
-    public boolean isVerifiedAt(Instant now) {
-        return verificationStatus == TargetStatus.VERIFIED
-                && verificationExpiresAt != null && verificationExpiresAt.isAfter(now);
-    }
-
-    /** Verified (and not expired) OR a lab asset (the lab allowlist is re-checked by the scope validator). */
-    public boolean isOwnershipEstablishedAt(Instant now) {
-        return lab || isVerifiedAt(now);
     }
 
     public String getId() { return id; }
@@ -102,12 +80,6 @@ public class Target {
     public void setLab(boolean v) { this.lab = v; }
     public boolean isSharedHostException() { return sharedHostException; }
     public void setSharedHostException(boolean v) { this.sharedHostException = v; }
-    public TargetStatus getVerificationStatus() { return verificationStatus; }
-    public void setVerificationStatus(TargetStatus v) { this.verificationStatus = v; }
-    public Instant getVerifiedAt() { return verifiedAt; }
-    public void setVerifiedAt(Instant v) { this.verifiedAt = v; }
-    public Instant getVerificationExpiresAt() { return verificationExpiresAt; }
-    public void setVerificationExpiresAt(Instant v) { this.verificationExpiresAt = v; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
 }

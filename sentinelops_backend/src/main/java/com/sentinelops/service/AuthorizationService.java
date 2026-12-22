@@ -139,12 +139,6 @@ public class AuthorizationService {
         if (a.getWindowEnd() == null || !a.getWindowEnd().isAfter(now)) {
             throw new IllegalStateException("The testing window has already ended.");
         }
-        for (String tid : a.getTargetIds()) {
-            Target t = targets.findById(tid).orElseThrow(() -> new NotFoundException("Target not found"));
-            if (!t.isOwnershipEstablishedAt(now)) {
-                throw new IllegalStateException("Target '" + t.getValue() + "' is not verified; verify ownership first.");
-            }
-        }
         a.setStatus(AuthStatus.SIGNED);
         a.setSignedBy(a.getApproverName());
         a.setSignedAt(now);

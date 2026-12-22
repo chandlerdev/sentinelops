@@ -84,7 +84,7 @@ nano application.properties
 #   sentinelops.security.secret-key=<openssl rand -base64 32>   (only needed for authenticated scans; back it up)
 #   sentinelops.scan.blocked-addresses=75.148.178.10      <- THIS SERVER'S public IP: nothing on the shared server can ever be scanned
 #   sentinelops.scan.lab.enabled=false                     (turn on only in Phase 2, with the Juice Shop network)
-#   sentinelops.verification.dns-servers=1.1.1.1,8.8.8.8   (if the server cannot reach them, leave empty to use its own resolver)
+#   sentinelops.probe.dns-servers=1.1.1.1,8.8.8.8           (if the server cannot reach them, leave empty to use its own resolver)
 cd ../../..
 mvn clean package -DskipTests
 # First start on the empty DB creates the demo admin (set your own password, 10+ chars):

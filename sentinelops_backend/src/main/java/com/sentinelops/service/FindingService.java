@@ -245,13 +245,11 @@ public class FindingService {
             else if (RESOLVED.contains(f.getStatus())) resolved++;
         }
         List<Target> ts = targets.findByEngagementIdOrderByCreatedAtAsc(e.getId());
-        Instant now = Instant.now();
-        int verified = (int) ts.stream().filter(t -> t.isOwnershipEstablishedAt(now)).count();
         int running = (int) runs.stream().filter(r -> r.getStatus() == ScanStatus.QUEUED || r.getStatus() == ScanStatus.RUNNING).count();
         int failed = (int) runs.stream().filter(r -> r.getStatus() == ScanStatus.FAILED).count();
         Instant last = runs.stream().map(ScanRun::getEndedAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
         return new Summary(e.getId(), e.getName(), all.size(), open, awaiting, resolved, fp, cand, openBySev, byStatus,
-                byTool, ts.size(), verified, running, failed, last);
+                byTool, ts.size(), running, failed, last);
     }
 
     private static Map<String, Integer> emptySeverity() {

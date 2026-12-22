@@ -46,7 +46,7 @@ public final class FindingDtos {
     public record Summary(String engagementId, String engagementName, int totalFindings, int open, int awaitingRetest,
                           int resolved, int falsePositives, int candidates,
                           Map<String, Integer> openBySeverity, Map<String, Integer> byStatus,
-                          Map<String, Integer> byTool, int targets, int verifiedTargets, int scansRunning,
+                          Map<String, Integer> byTool, int targets, int scansRunning,
                           int scansFailed, Instant lastScanAt) {}
 
     public record EngagementDashboard(Summary summary, List<ScanRunView> recentScans) {}

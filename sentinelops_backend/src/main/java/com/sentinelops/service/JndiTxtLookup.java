@@ -30,7 +30,7 @@ public class JndiTxtLookup implements TxtLookup {
     public List<String> lookup(String name) throws Exception {
         Hashtable<String, String> env = new Hashtable<>();
         env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.dns.DnsContextFactory");
-        List<String> servers = props.getVerification().getDnsServers();
+        List<String> servers = props.getProbe().getDnsServers();
         if (!servers.isEmpty()) {
             StringBuilder url = new StringBuilder();
             for (String s : servers) {

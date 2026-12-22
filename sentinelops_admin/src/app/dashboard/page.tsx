@@ -42,7 +42,7 @@ export default function Dashboard() {
                   <Link href={`/engagements/${s.engagementId}`} style={{ color: colors.accent, fontWeight: 600 }}>{s.engagementName}</Link>
                   <span style={{ color: colors.muted }}>
                     {s.open} open · {s.awaitingRetest} awaiting retest · {s.resolved} resolved · {s.candidates} candidates ·
-                    targets verified {s.verifiedTargets}/{s.targets} · last scan {fmt(s.lastScanAt)}
+                    {s.targets} targets · last scan {fmt(s.lastScanAt)}
                   </span>
                   {s.scansRunning > 0 && <Badge text="RUNNING" />}
                 </div>

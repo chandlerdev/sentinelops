@@ -14,7 +14,7 @@ import java.util.UUID;
  * Guarded to the 'seed' profile so it never runs in production by accident:
  *   --spring.profiles.active=seed
  * The demo admin password comes from SEED_ADMIN_PASSWORD (no hardcoded secret).
- * Targets and authorizations are NOT seeded: they must go through verification and approval.
+ * Targets and authorizations are NOT seeded: they must go through the registration and approval workflow.
  */
 @Component
 @Profile("seed")

@@ -12,8 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
- * HTTP POST with hard limits, matching {@code JdkHttpTokenFetcher}: no redirects (they could point at
- * internal addresses), a short timeout, and at most 4 KiB of response body.
+ * HTTP POST with hard limits: no redirects (they could point at internal addresses), a short timeout,
+ * and at most 4 KiB of response body.
  */
 @Component
 public class JdkLoginHttpClient implements LoginHttpClient {
@@ -23,7 +23,7 @@ public class JdkLoginHttpClient implements LoginHttpClient {
     private final Duration timeout;
 
     public JdkLoginHttpClient(AppProperties props) {
-        this.timeout = Duration.ofSeconds(props.getVerification().getHttpTimeoutSeconds());
+        this.timeout = Duration.ofSeconds(props.getProbe().getHttpTimeoutSeconds());
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(timeout)

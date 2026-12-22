@@ -19,7 +19,7 @@ public class JdkOtpHttpClient implements OtpHttpClient {
     private final Duration timeout;
 
     public JdkOtpHttpClient(AppProperties props) {
-        this.timeout = Duration.ofSeconds(props.getVerification().getHttpTimeoutSeconds());
+        this.timeout = Duration.ofSeconds(props.getProbe().getHttpTimeoutSeconds());
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(timeout)

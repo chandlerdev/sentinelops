@@ -15,7 +15,7 @@ export default function Audit() {
   return (
     <main className="page" style={{ maxWidth: 1180 }}>
       <h1>Audit log</h1>
-      <p className="page-sub">Append-only record of target changes, verifications, authorizations, gate decisions (including refusals) and scans. Newest first.</p>
+      <p className="page-sub">Append-only record of target changes, authorizations, gate decisions (including refusals) and scans. Newest first.</p>
       <Msg err={err} />
       <div className="card table-wrap" style={{ padding: 8 }}>
         {rows.length === 0 ? <Empty>No entries yet.</Empty> : (

@@ -14,11 +14,11 @@ public class AppProperties {
 
     private final Security security = new Security();
     private final Scan scan = new Scan();
-    private final Verification verification = new Verification();
+    private final Probe probe = new Probe();
 
     public Security getSecurity() { return security; }
     public Scan getScan() { return scan; }
-    public Verification getVerification() { return verification; }
+    public Probe getProbe() { return probe; }
 
     public static class Security {
         private String jwtSecret = "";
@@ -175,21 +175,14 @@ public class AppProperties {
         public void setFlowTimeoutMinutes(int v) { this.flowTimeoutMinutes = Math.max(1, v); }
     }
 
-    public static class Verification {
+    /** Shared config for the logic-check HTTP clients and the SPF/DMARC TXT lookup. */
+    public static class Probe {
         /** Independent DNS servers used for TXT checks (empty = system resolver). */
         private List<String> dnsServers = new ArrayList<>(List.of("1.1.1.1", "8.8.8.8"));
-        /** How long a verification challenge token stays valid. */
-        private int challengeHours = 72;
-        /** How long a successful verification stays valid before it must be repeated. */
-        private int validDays = 30;
         private int httpTimeoutSeconds = 8;
 
         public List<String> getDnsServers() { return dnsServers; }
         public void setDnsServers(List<String> v) { this.dnsServers = v == null ? new ArrayList<>() : v; }
-        public int getChallengeHours() { return challengeHours; }
-        public void setChallengeHours(int v) { this.challengeHours = v; }
-        public int getValidDays() { return validDays; }
-        public void setValidDays(int v) { this.validDays = v; }
         public int getHttpTimeoutSeconds() { return httpTimeoutSeconds; }
         public void setHttpTimeoutSeconds(int v) { this.httpTimeoutSeconds = v; }
     }
