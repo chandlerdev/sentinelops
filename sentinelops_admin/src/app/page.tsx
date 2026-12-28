@@ -13,8 +13,14 @@ export default function Home() {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ name: "", clientId: "", environment: "Staging" });
+  const blankEngagementForm = { name: "", clientId: "", environment: "Staging" };
+  const [form, setForm] = useState(blankEngagementForm);
   const v = useValidation();
+
+  function closeNew() {
+    setShowNew(false);
+    setForm(blankEngagementForm);
+  }
 
   function load() {
     api.engagements().then(setEngagements).catch((e) => setLoadErr(e.message));
@@ -31,9 +37,8 @@ export default function Home() {
     })) return;
     try {
       await api.createEngagement(form);
-      setForm({ ...form, name: "" });
       setOk("Engagement created.");
-      setShowNew(false);
+      closeNew();
       load();
     } catch (e: any) { setErr(e.message); }
   }
@@ -49,7 +54,7 @@ export default function Home() {
           <p className="page-sub">Authorized security assessments. No target is scanned without a signed authorization.</p>
         </div>
         {canDecide(role) && (
-          <Btn onClick={() => { setErr(null); setOk(null); v.reset(); setShowNew(true); }}>Add new engagement</Btn>
+          <Btn onClick={() => { setErr(null); setOk(null); v.reset(); setForm(blankEngagementForm); setShowNew(true); }}>Add new engagement</Btn>
         )}
       </div>
       <Msg err={loadErr} />
@@ -69,7 +74,7 @@ export default function Home() {
       </div>
 
       {showNew && canDecide(role) && (
-        <Modal title="New engagement" onClose={() => setShowNew(false)} closeOnBackdropClick={false}>
+        <Modal title="New engagement" onClose={closeNew} closeOnBackdropClick={false}>
           <form onSubmit={create} noValidate>
             <Grid>
               <Field label="Name" required error={v.errors.name}>
