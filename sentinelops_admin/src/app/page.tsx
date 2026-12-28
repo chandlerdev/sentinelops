@@ -49,7 +49,7 @@ export default function Home() {
           <p className="page-sub">Authorized security assessments. No target is scanned without a signed authorization.</p>
         </div>
         {canDecide(role) && (
-          <Btn onClick={() => { setErr(null); setOk(null); setShowNew(true); }}>Add new engagement</Btn>
+          <Btn onClick={() => { setErr(null); setOk(null); v.reset(); setShowNew(true); }}>Add new engagement</Btn>
         )}
       </div>
       <Msg err={loadErr} />
@@ -69,7 +69,7 @@ export default function Home() {
       </div>
 
       {showNew && canDecide(role) && (
-        <Modal title="New engagement" onClose={() => setShowNew(false)}>
+        <Modal title="New engagement" onClose={() => setShowNew(false)} closeOnBackdropClick={false}>
           <form onSubmit={create} noValidate>
             <Grid>
               <Field label="Name" required error={v.errors.name}>
@@ -85,7 +85,9 @@ export default function Home() {
                 <input value={form.environment} onChange={(e) => setForm({ ...form, environment: e.target.value })} />
               </Field>
             </Grid>
-            <div style={{ marginTop: 14 }}><Btn type="submit">Create engagement</Btn></div>
+            <div style={{ marginTop: 14 }}>
+              <Btn type="submit" disabled={!form.name.trim() || !form.clientId}>Create engagement</Btn>
+            </div>
             <Msg err={err} ok={ok} />
           </form>
         </Modal>

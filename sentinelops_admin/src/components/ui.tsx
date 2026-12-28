@@ -125,8 +125,8 @@ export function MenuItem({ onClick, children }: { onClick: () => void; children:
  * scrollable ancestor (same reason {@link Menu} uses a portal). Clicking the backdrop or pressing Escape
  * closes it; clicking inside the card does not.
  */
-export function Modal({ title, onClose, children, width = 560 }: {
-  title?: string; onClose: () => void; children: React.ReactNode; width?: number;
+export function Modal({ title, onClose, children, width = 560, closeOnBackdropClick = true }: {
+  title?: string; onClose: () => void; children: React.ReactNode; width?: number; closeOnBackdropClick?: boolean;
 }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
@@ -136,7 +136,7 @@ export function Modal({ title, onClose, children, width = 560 }: {
 
   return createPortal(
     <div
-      onClick={onClose}
+      onClick={closeOnBackdropClick ? onClose : undefined}
       style={{
         position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,.45)",
         display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "40px 16px",
