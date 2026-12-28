@@ -69,7 +69,7 @@ public class CredentialCrackService {
             // Non-persisted, in-memory only: a throwaway identity shape just so LoginFlowRunner can POST it.
             TestIdentity leakedProbe = new TestIdentity(UUID.randomUUID().toString(), target.getId(), "crack-probe-leaked",
                     found.loginUrl(), found.usernameField(), found.passwordField(), harvest.pairedEmail(), "unused",
-                    "token", SessionType.HEADER_BEARER, null, null, "POST", "system");
+                    "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "system");
             var leakedOutcome = loginFlowRunner.attempt(leakedProbe, harvest.pairedPassword());
             if (leakedOutcome.httpStatus() >= 200 && leakedOutcome.httpStatus() < 300) {
                 return new CrackResult(true, false, true, found.loginUrl(), found.usernameField(), found.passwordField(),
@@ -89,7 +89,7 @@ public class CredentialCrackService {
             // Non-persisted, in-memory only: a throwaway identity shape just so LoginFlowRunner can POST it.
             TestIdentity probe = new TestIdentity(UUID.randomUUID().toString(), target.getId(), "crack-probe",
                     found.loginUrl(), found.usernameField(), found.passwordField(), username, "unused",
-                    "token", SessionType.HEADER_BEARER, null, null, "POST", "system");
+                    "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "system");
             for (String password : AuthSessionChecks.COMMON_WEAK_PASSWORDS) {
                 if (attempts >= MAX_ATTEMPTS) {
                     return new CrackResult(true, false, false, found.loginUrl(), found.usernameField(), found.passwordField(),

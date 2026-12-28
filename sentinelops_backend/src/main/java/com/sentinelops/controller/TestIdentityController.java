@@ -1,5 +1,6 @@
 package com.sentinelops.controller;
 
+import com.sentinelops.dto.TestIdentityDtos.OtpLoginRequest;
 import com.sentinelops.dto.TestIdentityDtos.RenameRequest;
 import com.sentinelops.dto.TestIdentityDtos.TestIdentityRequest;
 import com.sentinelops.dto.TestIdentityDtos.UpdateRequest;
@@ -38,7 +39,8 @@ public class TestIdentityController {
                                                            @Valid @RequestBody TestIdentityRequest r) {
         var v = identities.create(id, tid, r.label(), r.loginUrl(), r.usernameField(), r.passwordField(),
                 r.username(), r.password(), r.tokenPath(), r.sessionType(), r.probeUrl(), r.logoutUrl(),
-                r.logoutMethod(), CurrentUser.email());
+                r.logoutMethod(), r.otpVerifyUrl(), r.otpField(), r.otpChallengeField(), r.otpChallengeRequestField(),
+                CurrentUser.email());
         return ResponseEntity.status(201).body(v);
     }
 
@@ -54,7 +56,8 @@ public class TestIdentityController {
                                            @PathVariable String identityId, @Valid @RequestBody UpdateRequest r) {
         return identities.update(id, tid, identityId, r.loginUrl(), r.usernameField(), r.passwordField(),
                 r.username(), r.password(), r.tokenPath(), r.sessionType(), r.probeUrl(), r.logoutUrl(),
-                r.logoutMethod(), CurrentUser.email());
+                r.logoutMethod(), r.otpVerifyUrl(), r.otpField(), r.otpChallengeField(), r.otpChallengeRequestField(),
+                CurrentUser.email());
     }
 
     @DeleteMapping("/{identityId}")
@@ -67,6 +70,16 @@ public class TestIdentityController {
     public TestIdentityService.LoginTestResult testLogin(@PathVariable String id, @PathVariable String tid,
                                                          @PathVariable String identityId) {
         return identities.testLogin(id, tid, identityId, CurrentUser.email());
+    }
+
+    /** Finishes a login {@link #testLogin} reported as {@code otpRequired=true}: the code comes from a human
+     *  reading it off their own email/SMS/authenticator app right then - this endpoint never generates or
+     *  stores one. */
+    @PostMapping("/{identityId}/test-login-otp")
+    public TestIdentityService.LoginTestResult testLoginOtp(@PathVariable String id, @PathVariable String tid,
+                                                            @PathVariable String identityId,
+                                                            @Valid @RequestBody OtpLoginRequest r) {
+        return identities.testLoginWithOtp(id, tid, identityId, r.otp(), CurrentUser.email());
     }
 
     /** Phase 1: AUTH-11 (JWT manipulation) and AUTH-12 (logout session reuse). See PENTEST_COVERAGE_PLAN.md. */

@@ -183,6 +183,10 @@ export const api = {
     put(`/engagements/${id}/targets/${tid}/identities/${identityId}`, p),
   testIdentityLogin: (id: string, tid: string, identityId: string) =>
     post(`/engagements/${id}/targets/${tid}/identities/${identityId}/test-login`),
+  // Finishes a login testIdentityLogin reported as otpRequired: a human reads the real, dynamic code off
+  // their own email/SMS/authenticator app and types it in - this is never generated or guessed here.
+  testIdentityLoginOtp: (id: string, tid: string, identityId: string, otp: string) =>
+    post(`/engagements/${id}/targets/${tid}/identities/${identityId}/test-login-otp`, { otp }),
   // Phase 1: AUTH-11 (JWT manipulation) and AUTH-12 (logout session reuse).
   runAuthChecks: (id: string, tid: string, identityId: string) =>
     post(`/engagements/${id}/targets/${tid}/identities/${identityId}/auth-checks`),

@@ -175,6 +175,7 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     label: "", loginUrl: "", usernameField: "email", passwordField: "password",
     username: "", password: "", tokenPath: "token", sessionType: "HEADER_BEARER",
     probeUrl: "", logoutUrl: "", logoutMethod: "POST",
+    otpVerifyUrl: "", otpField: "otp", otpChallengeField: "", otpChallengeRequestField: "",
   };
   const [idForm, setIdForm] = useState(blankIdentity);
   const vI = useValidation();
@@ -227,6 +228,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       loginUrl: idt.loginUrl, usernameField: idt.usernameField, passwordField: idt.passwordField,
       username: idt.username, password: "", tokenPath, sessionType: idt.sessionType,
       probeUrl: idt.probeUrl, logoutUrl: idt.logoutUrl, logoutMethod: idt.logoutMethod,
+      otpVerifyUrl: idt.otpVerifyUrl, otpField: idt.otpField,
+      otpChallengeField: idt.otpChallengeField, otpChallengeRequestField: idt.otpChallengeRequestField,
     }), "Token path updated.");
     if (r) { setEditTokenPath({ ...editTokenPath, [idt.id]: "" }); setIdentities(await api.testIdentities(id, t.id)); }
   }
@@ -243,6 +246,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       passwordField: idt.passwordField || "password", username: idt.username, password: "",
       tokenPath: idt.tokenPath || "token", sessionType: idt.sessionType || "HEADER_BEARER",
       probeUrl: idt.probeUrl || "", logoutUrl: idt.logoutUrl || "", logoutMethod: idt.logoutMethod || "POST",
+      otpVerifyUrl: idt.otpVerifyUrl || "", otpField: idt.otpField || "otp",
+      otpChallengeField: idt.otpChallengeField || "", otpChallengeRequestField: idt.otpChallengeRequestField || "",
     });
     setEditingIdentity(idt);
   }
@@ -260,7 +265,8 @@ export default function EngagementDetail({ params }: { params: { id: string } })
       loginUrl: editForm.loginUrl, usernameField: editForm.usernameField, passwordField: editForm.passwordField,
       username: editForm.username, password: editForm.password, tokenPath: editForm.tokenPath,
       sessionType: editForm.sessionType, probeUrl: editForm.probeUrl, logoutUrl: editForm.logoutUrl,
-      logoutMethod: editForm.logoutMethod,
+      logoutMethod: editForm.logoutMethod, otpVerifyUrl: editForm.otpVerifyUrl, otpField: editForm.otpField,
+      otpChallengeField: editForm.otpChallengeField, otpChallengeRequestField: editForm.otpChallengeRequestField,
     }), "Identity updated.");
     if (r) { setEditingIdentity(null); setIdentities(await api.testIdentities(id, t.id)); }
   }
@@ -269,8 +275,24 @@ export default function EngagementDetail({ params }: { params: { id: string } })
     try {
       const r = await api.testIdentityLogin(id, t.id, identityId);
       setLoginResult({ ...loginResult, [identityId]: r });
+      if (r.otpRequired) setOtpPrompt({ identityId, otp: "", err: null });
     } catch (e: any) {
       setLoginResult({ ...loginResult, [identityId]: { error: e.message } });
+    }
+  }
+  // Password accepted, but this identity's login needs an OTP code next - the real, dynamic code comes
+  // from a human reading it off their own email/SMS/authenticator app, right then; it's never guessed or
+  // stored server-side.
+  const [otpPrompt, setOtpPrompt] = useState<{ identityId: string; otp: string; err: string | null } | null>(null);
+  async function submitOtp(t: any) {
+    if (!otpPrompt || !otpPrompt.otp.trim()) return;
+    try {
+      const r = await api.testIdentityLoginOtp(id, t.id, otpPrompt.identityId, otpPrompt.otp.trim());
+      setLoginResult({ ...loginResult, [otpPrompt.identityId]: r });
+      if (!r.otpRequired) setOtpPrompt(null);
+      else setOtpPrompt({ ...otpPrompt, err: r.detail || "OTP was not accepted." });
+    } catch (e: any) {
+      setOtpPrompt({ ...otpPrompt, err: e.message });
     }
   }
   const [defaultCredsResult, setDefaultCredsResult] = useState<Record<string, any>>({});
@@ -1708,6 +1730,27 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                         </Field>
                       </Grid>
                     </div>
+                    <div className="sep">
+                      <p className="help" style={{ marginTop: 0 }}>
+                        Optional: only set this if the login above is <b>not</b> the final step — some sites send a real, dynamic
+                        OTP/MFA code (email, SMS, authenticator) after username+password succeeds. The code itself is never stored
+                        or guessed here; <b>Test login</b> will prompt for it right when it's needed.
+                      </p>
+                      <Grid min={200}>
+                        <Field label="OTP verify URL" hint="Second-step endpoint the OTP code is submitted to">
+                          <input value={idForm.otpVerifyUrl} onChange={(e) => setIdForm({ ...idForm, otpVerifyUrl: e.target.value })} />
+                        </Field>
+                        <Field label="OTP field name" hint='JSON field the code is sent under, e.g. "otp"'>
+                          <input value={idForm.otpField} onChange={(e) => setIdForm({ ...idForm, otpField: e.target.value })} />
+                        </Field>
+                        <Field label="Challenge field (optional)" hint={'Dot-path in step 1\'s response to a value some sites require echoed back, e.g. "data.otpToken"'}>
+                          <input value={idForm.otpChallengeField} onChange={(e) => setIdForm({ ...idForm, otpChallengeField: e.target.value })} />
+                        </Field>
+                        <Field label="Challenge request field (optional)" hint="Field name to resend that value under in step 2; defaults to the challenge field's own name">
+                          <input value={idForm.otpChallengeRequestField} onChange={(e) => setIdForm({ ...idForm, otpChallengeRequestField: e.target.value })} />
+                        </Field>
+                      </Grid>
+                    </div>
                     <div style={mr}><Btn type="submit" small disabled={!idForm.label.trim() || !idForm.loginUrl.trim() || !idForm.username.trim() || !idForm.password.trim()}>Save identity</Btn></div>
                   </form>
                   <div style={mr}><Btn small kind="ghost" onClick={() => { setPanel(null); setNotes({}); }}>Close</Btn></div>
@@ -1764,9 +1807,48 @@ export default function EngagementDetail({ params }: { params: { id: string } })
                           </Field>
                         </Grid>
                       </div>
+                      <div className="sep">
+                        <p className="help" style={{ marginTop: 0 }}>
+                          Optional: only set this if login is <b>not</b> the final step - some sites send a real, dynamic OTP/MFA
+                          code after username+password succeeds. The code is never stored or guessed here; <b>Test login</b> will
+                          prompt for it right when it's needed.
+                        </p>
+                        <Grid min={200}>
+                          <Field label="OTP verify URL" hint="Second-step endpoint the OTP code is submitted to">
+                            <input value={editForm.otpVerifyUrl} onChange={(e) => setEditForm({ ...editForm, otpVerifyUrl: e.target.value })} />
+                          </Field>
+                          <Field label="OTP field name" hint='JSON field the code is sent under, e.g. "otp"'>
+                            <input value={editForm.otpField} onChange={(e) => setEditForm({ ...editForm, otpField: e.target.value })} />
+                          </Field>
+                          <Field label="Challenge field (optional)" hint={"Dot-path in step 1's response to a value some sites require echoed back"}>
+                            <input value={editForm.otpChallengeField} onChange={(e) => setEditForm({ ...editForm, otpChallengeField: e.target.value })} />
+                          </Field>
+                          <Field label="Challenge request field (optional)" hint="Field name to resend that value under in step 2">
+                            <input value={editForm.otpChallengeRequestField} onChange={(e) => setEditForm({ ...editForm, otpChallengeRequestField: e.target.value })} />
+                          </Field>
+                        </Grid>
+                      </div>
                       <div style={{ ...mr, marginTop: 10 }}>
                         <Btn small onClick={() => saveIdentityEdit(t)}>Save changes</Btn>
                         <Btn small kind="ghost" onClick={() => setEditingIdentity(null)}>Cancel</Btn>
+                      </div>
+                    </Modal>
+                  )}
+                  {otpPrompt && (
+                    <Modal title="Enter OTP code" onClose={() => setOtpPrompt(null)} width={380}>
+                      <p className="help" style={{ marginTop: 0 }}>
+                        Password accepted. Read the real, dynamic code off this account's own email/SMS/authenticator app and
+                        enter it below to finish logging in.
+                      </p>
+                      <Field label="OTP code">
+                        <input autoFocus value={otpPrompt.otp}
+                               onChange={(e) => setOtpPrompt({ ...otpPrompt, otp: e.target.value, err: null })}
+                               onKeyDown={(e) => { if (e.key === "Enter") submitOtp(t); }} />
+                      </Field>
+                      {otpPrompt.err && <div style={{ color: colors.bad, marginTop: 6, fontSize: 12 }}>{otpPrompt.err}</div>}
+                      <div style={{ marginTop: 14 }}>
+                        <Btn small disabled={!otpPrompt.otp.trim()} onClick={() => submitOtp(t)}>Submit code</Btn>
+                        <Btn small kind="ghost" onClick={() => setOtpPrompt(null)}>Cancel</Btn>
                       </div>
                     </Modal>
                   )}

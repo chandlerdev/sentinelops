@@ -55,6 +55,26 @@ public class TestIdentity {
     @Column(name = "logout_method", nullable = false, length = 8)
     private String logoutMethod = "POST";
 
+    /** Second login step for sites that gate the real session behind an OTP/MFA code. Null (the default)
+     *  means this identity's login never needs one - the engine uses the single-step flow as before. */
+    @Column(name = "otp_verify_url", length = 512)
+    private String otpVerifyUrl;
+
+    /** Field name the OTP code itself is sent under in the step-2 request body (e.g. "otp", "code"). */
+    @Column(name = "otp_field", length = 64)
+    private String otpField;
+
+    /** Dot-path into step 1's JSON response for a challenge/session value some sites return (e.g.
+     *  "data.otpToken") that must be echoed back in step 2. Null when the site has no such value (a
+     *  cookie set during step 1 is forwarded to step 2 automatically regardless of this field). */
+    @Column(name = "otp_challenge_field", length = 128)
+    private String otpChallengeField;
+
+    /** Field name to resend that challenge value under in the step-2 request body. Defaults to the same
+     *  name as {@link #otpChallengeField}'s last path segment when left blank. */
+    @Column(name = "otp_challenge_req_field", length = 64)
+    private String otpChallengeRequestField;
+
     @Column(name = "created_by", nullable = false)
     private String createdBy;
 
@@ -66,7 +86,8 @@ public class TestIdentity {
     public TestIdentity(String id, String targetId, String label, String loginUrl, String usernameField,
                         String passwordField, String username, String encPassword, String tokenPath,
                         SessionType sessionType, String probeUrl, String logoutUrl, String logoutMethod,
-                        String createdBy) {
+                        String otpVerifyUrl, String otpField, String otpChallengeField,
+                        String otpChallengeRequestField, String createdBy) {
         this.id = id;
         this.targetId = targetId;
         this.label = label;
@@ -80,6 +101,10 @@ public class TestIdentity {
         this.probeUrl = probeUrl;
         this.logoutUrl = logoutUrl;
         this.logoutMethod = logoutMethod == null || logoutMethod.isBlank() ? "POST" : logoutMethod;
+        this.otpVerifyUrl = otpVerifyUrl;
+        this.otpField = otpField;
+        this.otpChallengeField = otpChallengeField;
+        this.otpChallengeRequestField = otpChallengeRequestField;
         this.createdBy = createdBy;
     }
 
@@ -107,6 +132,14 @@ public class TestIdentity {
     public void setLogoutUrl(String v) { this.logoutUrl = v; }
     public String getLogoutMethod() { return logoutMethod; }
     public void setLogoutMethod(String v) { this.logoutMethod = v; }
+    public String getOtpVerifyUrl() { return otpVerifyUrl; }
+    public void setOtpVerifyUrl(String v) { this.otpVerifyUrl = v; }
+    public String getOtpField() { return otpField; }
+    public void setOtpField(String v) { this.otpField = v; }
+    public String getOtpChallengeField() { return otpChallengeField; }
+    public void setOtpChallengeField(String v) { this.otpChallengeField = v; }
+    public String getOtpChallengeRequestField() { return otpChallengeRequestField; }
+    public void setOtpChallengeRequestField(String v) { this.otpChallengeRequestField = v; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
 }

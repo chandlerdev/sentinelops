@@ -22,7 +22,7 @@ class BusinessLogicProbeServiceTest {
     private TestIdentity identity(String id) {
         return new TestIdentity(id, "t1", "User", "https://app.example.com/login", "email", "password",
                 "u", new com.sentinelops.util.SecretBox(KEY).encrypt("pw"), "token", SessionType.HEADER_BEARER,
-                null, null, "POST", "tess");
+                null, null, "POST", null, null, null, null, "tess");
     }
 
     private BusinessLogicProbeService service(Target t, TestIdentity... identities) {

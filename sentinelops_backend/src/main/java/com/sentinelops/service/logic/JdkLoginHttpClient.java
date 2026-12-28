@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * HTTP POST with hard limits: no redirects (they could point at internal addresses), a short timeout,
@@ -31,14 +32,14 @@ public class JdkLoginHttpClient implements LoginHttpClient {
     }
 
     @Override
-    public Response post(String url, String jsonBody) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+    public Response post(String url, String jsonBody, Map<String, String> extraHeaders) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(timeout)
                 .header("User-Agent", "SentinelOps-LoginProbe/1.0")
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
-                .build();
-        HttpResponse<InputStream> res = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        for (var e : extraHeaders.entrySet()) builder.header(e.getKey(), e.getValue());
+        HttpResponse<InputStream> res = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = res.body()) {
             byte[] buf = in.readNBytes(MAX_BYTES);
             return new Response(res.statusCode(), res.headers().map(), new String(buf, StandardCharsets.UTF_8));

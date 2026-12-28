@@ -47,7 +47,7 @@ class TestIdentityServiceTest {
         var svc = service(repo, targetsWith(t), mock(AuthorizationGateService.class), mock(LoginFlowRunner.class), KEY);
 
         var view = svc.create("e1", "t1", "User A", "https://app.example.com/login", null, null,
-                "user@example.com", "s3cr3t-pw", null, SessionType.HEADER_BEARER, null, null, null, "tess@x.com");
+                "user@example.com", "s3cr3t-pw", null, SessionType.HEADER_BEARER, null, null, null, null, null, null, null, "tess@x.com");
 
         assertFalse(saved[0].getEncPassword().contains("s3cr3t-pw"));
         assertEquals("User A", view.label());
@@ -65,7 +65,7 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), KEY);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://evil.example.org/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
     }
 
     @Test
@@ -75,13 +75,13 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), KEY);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                "https://evil.example.org/me", null, null, "tess"));
+                "https://evil.example.org/me", null, null, null, null, null, null, "tess"));
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, "https://evil.example.org/logout", null, "tess"));
+                null, "https://evil.example.org/logout", null, null, null, null, null, "tess"));
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, "https://app.example.com/logout", "DELETE", "tess"));
+                null, "https://app.example.com/logout", "DELETE", null, null, null, null, "tess"));
     }
 
     @Test
@@ -91,7 +91,7 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), KEY);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
     }
 
     @Test
@@ -101,13 +101,13 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), KEY);
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", "bad name!", null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
         assertThrows(IllegalArgumentException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
     }
 
     @Test
@@ -120,7 +120,7 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), KEY);
         var view = svc.create("e1", "t1", "Auto-cracked " + java.time.LocalDate.now(),
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess");
+                null, null, null, null, null, null, null, "tess");
         assertTrue(view.label().startsWith("Auto-cracked "));
     }
 
@@ -131,7 +131,7 @@ class TestIdentityServiceTest {
                 mock(LoginFlowRunner.class), "");
         assertThrows(IllegalStateException.class, () -> svc.create("e1", "t1", "User A",
                 "https://app.example.com/login", null, null, "u", "pw", null, SessionType.HEADER_BEARER,
-                null, null, null, "tess"));
+                null, null, null, null, null, null, null, "tess"));
     }
 
     @Test
@@ -139,7 +139,7 @@ class TestIdentityServiceTest {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var identity = new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
                 "u", new com.sentinelops.util.SecretBox(KEY).encrypt("pw"), "token", SessionType.HEADER_BEARER,
-                null, null, "POST", "tess");
+                null, null, "POST", null, null, null, null, "tess");
         var repo = mock(TestIdentityRepository.class);
         when(repo.findById("i1")).thenReturn(Optional.of(identity));
         var gate = mock(AuthorizationGateService.class);
@@ -157,7 +157,7 @@ class TestIdentityServiceTest {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var identity = new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
                 "u", new com.sentinelops.util.SecretBox(KEY).encrypt("pw"), "token", SessionType.HEADER_BEARER,
-                null, null, "POST", "tess");
+                null, null, "POST", null, null, null, null, "tess");
         var repo = mock(TestIdentityRepository.class);
         when(repo.findById("i1")).thenReturn(Optional.of(identity));
         Authorization auth = mock(Authorization.class);
@@ -177,7 +177,7 @@ class TestIdentityServiceTest {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var identity = new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
                 "u", new com.sentinelops.util.SecretBox(KEY).encrypt("the-real-password"), "token",
-                SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
         var repo = mock(TestIdentityRepository.class);
         when(repo.findById("i1")).thenReturn(Optional.of(identity));
         Authorization auth = mock(Authorization.class);

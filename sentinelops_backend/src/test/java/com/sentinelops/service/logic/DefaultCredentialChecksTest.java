@@ -13,7 +13,7 @@ class DefaultCredentialChecksTest {
 
     private static TestIdentity shape() {
         return new TestIdentity("i1", "t1", "Admin login", "https://app.example.com/login", "email", "password",
-                "ignored@example.com", "ignored-enc", "token", SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                "ignored@example.com", "ignored-enc", "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
     }
 
     @Test

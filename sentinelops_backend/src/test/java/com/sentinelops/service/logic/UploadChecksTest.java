@@ -15,7 +15,7 @@ class UploadChecksTest {
 
     private static TestIdentity identity() {
         return new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
-                "u", "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                "u", "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
     }
 
     @Test

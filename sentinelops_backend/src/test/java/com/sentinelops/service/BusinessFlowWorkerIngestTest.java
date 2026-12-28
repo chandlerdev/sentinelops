@@ -39,7 +39,7 @@ class BusinessFlowWorkerIngestTest {
 
     private TestIdentity identity(String id, String targetId, String username) {
         return new TestIdentity(id, targetId, "User", "https://app.example.com/login", "email", "password",
-                username, "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                username, "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
     }
 
     @SuppressWarnings("unchecked")

@@ -39,7 +39,9 @@ public class DefaultCredentialChecks {
         for (var cand : CANDIDATES) {
             TestIdentity probe = new TestIdentity(shape.getId(), shape.getTargetId(), shape.getLabel(), shape.getLoginUrl(),
                     shape.getUsernameField(), shape.getPasswordField(), cand.getKey(), "unused-enc", shape.getTokenPath(),
-                    shape.getSessionType(), shape.getProbeUrl(), shape.getLogoutUrl(), shape.getLogoutMethod(), shape.getCreatedBy());
+                    shape.getSessionType(), shape.getProbeUrl(), shape.getLogoutUrl(), shape.getLogoutMethod(),
+                    shape.getOtpVerifyUrl(), shape.getOtpField(), shape.getOtpChallengeField(), shape.getOtpChallengeRequestField(),
+                    shape.getCreatedBy());
             var outcome = login.attempt(probe, cand.getValue());
             sentAny = true;
             if (outcome.success() && outcome.sessionCaptured()) {

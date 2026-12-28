@@ -42,7 +42,7 @@ class OrchestratorServiceTest {
         when(logic.runCredentialCrack("e1", "t1", "tess"))
                 .thenReturn(new LogicTestService.CrackCheckResult(true, false, "auto-id-1", 5, "cracked it"));
         when(identityLookup.testLogin("e1", "t1", "auto-id-1", "tess"))
-                .thenReturn(new TestIdentityService.LoginTestResult(true, 200, true, "ok"));
+                .thenReturn(new TestIdentityService.LoginTestResult(true, 200, true, false, "ok"));
         when(logic.runAuthChecks("e1", "t1", "auto-id-1", "tess"))
                 .thenReturn(new LogicTestService.RunResult("run1", List.of(), 0));
         when(logic.runDefaultCredentialCheck("e1", "t1", "auto-id-1", "tess"))
@@ -99,7 +99,7 @@ class OrchestratorServiceTest {
         when(scans.requestScan(any(), any(), any(), any(), any()))
                 .thenReturn(new ScanService.ScanRequested("r1", List.of("r1"), ScanMode.ACTIVE));
         when(identityLookup.testLogin("e1", "t1", "given-id", "tess"))
-                .thenReturn(new TestIdentityService.LoginTestResult(true, 200, true, "ok"));
+                .thenReturn(new TestIdentityService.LoginTestResult(true, 200, true, false, "ok"));
         when(logic.runAuthChecks("e1", "t1", "given-id", "tess"))
                 .thenReturn(new LogicTestService.RunResult("run1", List.of(), 0));
         when(logic.runDefaultCredentialCheck("e1", "t1", "given-id", "tess"))

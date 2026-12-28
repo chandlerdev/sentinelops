@@ -62,7 +62,7 @@ class ReconCrawlServiceTest {
         Target t = new Target("t1", "e1", TargetKind.DOMAIN, "app.example.com", "tess");
         var identity = new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
                 "u", new com.sentinelops.util.SecretBox(java.util.Base64.getEncoder().encodeToString(new byte[32]))
-                .encrypt("pw"), "token", SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                .encrypt("pw"), "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
         var idRepo = mock(TestIdentityRepository.class);
         when(idRepo.findById("i1")).thenReturn(Optional.of(identity));
         Authorization auth = mock(Authorization.class);

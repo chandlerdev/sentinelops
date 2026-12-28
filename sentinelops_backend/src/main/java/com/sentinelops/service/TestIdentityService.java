@@ -35,15 +35,18 @@ public class TestIdentityService {
     public record View(String id, String targetId, String label, String loginUrl, String usernameField,
                        String passwordField, String username, String tokenPath, SessionType sessionType,
                        String probeUrl, String logoutUrl, String logoutMethod,
+                       String otpVerifyUrl, String otpField, String otpChallengeField, String otpChallengeRequestField,
                        String createdBy, Instant createdAt) {
         static View from(TestIdentity i) {
             return new View(i.getId(), i.getTargetId(), i.getLabel(), i.getLoginUrl(), i.getUsernameField(),
                     i.getPasswordField(), i.getUsername(), i.getTokenPath(), i.getSessionType(),
-                    i.getProbeUrl(), i.getLogoutUrl(), i.getLogoutMethod(), i.getCreatedBy(), i.getCreatedAt());
+                    i.getProbeUrl(), i.getLogoutUrl(), i.getLogoutMethod(),
+                    i.getOtpVerifyUrl(), i.getOtpField(), i.getOtpChallengeField(), i.getOtpChallengeRequestField(),
+                    i.getCreatedBy(), i.getCreatedAt());
         }
     }
 
-    public record LoginTestResult(boolean success, int httpStatus, boolean sessionCaptured, String detail) {}
+    public record LoginTestResult(boolean success, int httpStatus, boolean sessionCaptured, boolean otpRequired, String detail) {}
 
     private final TestIdentityRepository identities;
     private final TargetRepository targets;
@@ -96,11 +99,36 @@ public class TestIdentityService {
         return url.trim();
     }
 
+    /** Validates the optional OTP-step configuration shared by create/update; returns the normalized fields
+     *  (otpVerifyUrl may be null - the other three are only meaningful once it's set, and are nulled out
+     *  alongside it so a half-configured OTP step can never linger after one is cleared). */
+    private String[] validateOtp(String otpVerifyUrl, String otpField, String otpChallengeField,
+                                 String otpChallengeRequestField, Target t) {
+        String url = sameHostUrl(otpVerifyUrl, "OTP verify URL", t, false);
+        if (url == null) return new String[] { null, null, null, null };
+        String oField = otpField == null || otpField.isBlank() ? "otp" : otpField.trim();
+        if (!FIELD_NAME.matcher(oField).matches()) {
+            throw new IllegalArgumentException("OTP field must start with a letter and contain only letters, digits or '_'.");
+        }
+        String challengeField = otpChallengeField == null || otpChallengeField.isBlank() ? null : otpChallengeField.trim();
+        if (challengeField != null && !TOKEN_PATH.matcher(challengeField).matches()) {
+            throw new IllegalArgumentException("OTP challenge field may only contain letters, digits, '.' or '_'.");
+        }
+        String challengeReqField = otpChallengeRequestField == null || otpChallengeRequestField.isBlank()
+                ? null : otpChallengeRequestField.trim();
+        if (challengeReqField != null && !FIELD_NAME.matcher(challengeReqField).matches()) {
+            throw new IllegalArgumentException(
+                    "OTP challenge request field must start with a letter and contain only letters, digits or '_'.");
+        }
+        return new String[] { url, oField, challengeField, challengeReqField };
+    }
+
     @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
     @Transactional
     public View create(String engagementId, String targetId, String label, String loginUrl, String usernameField,
                        String passwordField, String username, String password, String tokenPath,
                        SessionType sessionType, String probeUrl, String logoutUrl, String logoutMethod,
+                       String otpVerifyUrl, String otpField, String otpChallengeField, String otpChallengeRequestField,
                        String actor) {
         Target t = target(engagementId, targetId);
         if (t.getKind() == TargetKind.CIDR) throw new IllegalArgumentException("A range cannot hold a test identity.");
@@ -113,6 +141,7 @@ public class TestIdentityService {
         String logout = sameHostUrl(logoutUrl, "Logout URL", t, false);
         String lMethod = logoutMethod == null || logoutMethod.isBlank() ? "POST" : logoutMethod.trim().toUpperCase();
         if (!LOGOUT_METHODS.contains(lMethod)) throw new IllegalArgumentException("Logout method must be GET or POST.");
+        String[] otp = validateOtp(otpVerifyUrl, otpField, otpChallengeField, otpChallengeRequestField, t);
 
         String uField = usernameField == null || usernameField.isBlank() ? "email" : usernameField.trim();
         String pField = passwordField == null || passwordField.isBlank() ? "password" : passwordField.trim();
@@ -136,7 +165,8 @@ public class TestIdentityService {
 
         SecretBox box = new SecretBox(props.getSecurity().getSecretKey()); // fails closed without a key
         TestIdentity id = new TestIdentity(UUID.randomUUID().toString(), targetId, label.trim(), login,
-                uField, pField, username.trim(), box.encrypt(password), path, st, probe, logout, lMethod, actor);
+                uField, pField, username.trim(), box.encrypt(password), path, st, probe, logout, lMethod,
+                otp[0], otp[1], otp[2], otp[3], actor);
         identities.save(id);
         audit.record(actor, "test_identity.created", "Target", targetId,
                 "label=" + id.getLabel() + " loginUrl=" + id.getLoginUrl()); // never the password
@@ -174,7 +204,9 @@ public class TestIdentityService {
     @Transactional
     public View update(String engagementId, String targetId, String identityId, String loginUrl, String usernameField,
                        String passwordField, String username, String password, String tokenPath,
-                       SessionType sessionType, String probeUrl, String logoutUrl, String logoutMethod, String actor) {
+                       SessionType sessionType, String probeUrl, String logoutUrl, String logoutMethod,
+                       String otpVerifyUrl, String otpField, String otpChallengeField, String otpChallengeRequestField,
+                       String actor) {
         Target t = target(engagementId, targetId);
         TestIdentity i = identity(targetId, identityId);
 
@@ -183,6 +215,7 @@ public class TestIdentityService {
         String logout = sameHostUrl(logoutUrl, "Logout URL", t, false);
         String lMethod = logoutMethod == null || logoutMethod.isBlank() ? "POST" : logoutMethod.trim().toUpperCase();
         if (!LOGOUT_METHODS.contains(lMethod)) throw new IllegalArgumentException("Logout method must be GET or POST.");
+        String[] otp = validateOtp(otpVerifyUrl, otpField, otpChallengeField, otpChallengeRequestField, t);
 
         String uField = usernameField == null || usernameField.isBlank() ? "email" : usernameField.trim();
         String pField = passwordField == null || passwordField.isBlank() ? "password" : passwordField.trim();
@@ -214,6 +247,10 @@ public class TestIdentityService {
         i.setProbeUrl(probe);
         i.setLogoutUrl(logout);
         i.setLogoutMethod(lMethod);
+        i.setOtpVerifyUrl(otp[0]);
+        i.setOtpField(otp[1]);
+        i.setOtpChallengeField(otp[2]);
+        i.setOtpChallengeRequestField(otp[3]);
         identities.save(i);
         audit.record(actor, "test_identity.updated", "Target", targetId,
                 "label=" + i.getLabel() + " loginUrl=" + i.getLoginUrl() + " tokenPath=" + path); // never the password
@@ -255,7 +292,43 @@ public class TestIdentityService {
         String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(i.getEncPassword());
         var outcome = runner.attempt(i, password);
         audit.record(actor, "test_identity.login_test", "Target", targetId,
+                "identity=" + i.getLabel() + " success=" + outcome.success() + " status=" + outcome.httpStatus()
+                        + (outcome.otpRequired() ? " otpRequired=true" : ""));
+        return new LoginTestResult(outcome.success(), outcome.httpStatus(), outcome.sessionCaptured(),
+                outcome.otpRequired(), outcome.detail());
+    }
+
+    /**
+     * Finishes a login that {@link #testLogin} reported as {@code otpRequired}: re-sends username+password
+     * (step 1 can't be skipped - some sites mint a fresh, single-use challenge per attempt) and then submits
+     * {@code otpCode} to the identity's configured OTP step. The code itself is never stored - it's read
+     * once off a human's own email/SMS/authenticator and passed straight through.
+     */
+    @PreAuthorize("hasAnyRole('TESTER','MANAGER','ADMIN')")
+    @Transactional
+    public LoginTestResult testLoginWithOtp(String engagementId, String targetId, String identityId, String otpCode,
+                                            String actor) {
+        target(engagementId, targetId);
+        TestIdentity i = identity(targetId, identityId);
+        if (i.getOtpVerifyUrl() == null) {
+            throw new IllegalArgumentException("This identity has no OTP step configured.");
+        }
+
+        var result = gate.evaluate(engagementId, targetId, ScanCategory.WEB, Instant.now());
+        if (!result.allowed()) {
+            audit.record(actor, "test_identity.login_test_otp", "Target", targetId,
+                    "identity=" + i.getLabel() + " denied: " + result.reason());
+            throw new AccessDeniedException("Not permitted: " + result.reason());
+        }
+        if (!result.authorization().isAllowAuthenticated()) {
+            throw new AccessDeniedException("Not permitted: the signed authorization does not allow authenticated testing.");
+        }
+
+        String password = new SecretBox(props.getSecurity().getSecretKey()).decrypt(i.getEncPassword());
+        var outcome = runner.attempt(i, password, otpCode);
+        audit.record(actor, "test_identity.login_test_otp", "Target", targetId,
                 "identity=" + i.getLabel() + " success=" + outcome.success() + " status=" + outcome.httpStatus());
-        return new LoginTestResult(outcome.success(), outcome.httpStatus(), outcome.sessionCaptured(), outcome.detail());
+        return new LoginTestResult(outcome.success(), outcome.httpStatus(), outcome.sessionCaptured(),
+                outcome.otpRequired(), outcome.detail());
     }
 }

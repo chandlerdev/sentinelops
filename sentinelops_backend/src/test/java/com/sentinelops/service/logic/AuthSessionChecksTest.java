@@ -25,12 +25,12 @@ class AuthSessionChecksTest {
 
     private static TestIdentity bearerIdentity(String probeUrl, String logoutUrl) {
         return new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
-                "u", "enc", "token", SessionType.HEADER_BEARER, probeUrl, logoutUrl, "POST", "tess");
+                "u", "enc", "token", SessionType.HEADER_BEARER, probeUrl, logoutUrl, "POST", null, null, null, null, "tess");
     }
 
     private static TestIdentity cookieIdentity(String probeUrl, String logoutUrl) {
         return new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
-                "u", "enc", null, SessionType.COOKIE, probeUrl, logoutUrl, "POST", "tess");
+                "u", "enc", null, SessionType.COOKIE, probeUrl, logoutUrl, "POST", null, null, null, null, "tess");
     }
 
     // ---------------- AUTH-12: logout session reuse ----------------

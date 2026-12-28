@@ -15,7 +15,7 @@ class IdorChecksTest {
 
     private static TestIdentity identity(String id, String label) {
         return new TestIdentity(id, "t1", label, "https://app.example.com/login", "email", "password",
-                "u-" + id, "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                "u-" + id, "enc", "token", SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
     }
 
     private static LoginFlowRunner loginFor(String tokenA, String tokenB) throws Exception {

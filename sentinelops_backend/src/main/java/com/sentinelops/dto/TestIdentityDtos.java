@@ -18,7 +18,11 @@ public final class TestIdentityDtos {
             SessionType sessionType,
             @Size(max = 512) String probeUrl,
             @Size(max = 512) String logoutUrl,
-            @Size(max = 8) String logoutMethod) {}
+            @Size(max = 8) String logoutMethod,
+            @Size(max = 512) String otpVerifyUrl,
+            @Size(max = 64) String otpField,
+            @Size(max = 128) String otpChallengeField,
+            @Size(max = 64) String otpChallengeRequestField) {}
 
     public record RenameRequest(@NotBlank @Size(max = 64) String label) {}
 
@@ -33,5 +37,12 @@ public final class TestIdentityDtos {
             SessionType sessionType,
             @Size(max = 512) String probeUrl,
             @Size(max = 512) String logoutUrl,
-            @Size(max = 8) String logoutMethod) {}
+            @Size(max = 8) String logoutMethod,
+            @Size(max = 512) String otpVerifyUrl,
+            @Size(max = 64) String otpField,
+            @Size(max = 128) String otpChallengeField,
+            @Size(max = 64) String otpChallengeRequestField) {}
+
+    /** The OTP code a human just read off their email/SMS/authenticator app. */
+    public record OtpLoginRequest(@NotBlank @Size(max = 32) String otp) {}
 }

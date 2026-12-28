@@ -38,7 +38,7 @@ class BusinessFlowRunServiceTest {
     private TestIdentity identity(String targetId) {
         return new TestIdentity("i1", targetId, "User A", "https://app.example.com/login", "email", "password",
                 "a@example.com", new com.sentinelops.util.SecretBox(KEY).encrypt("pw"), "token",
-                SessionType.HEADER_BEARER, null, null, "POST", "tess");
+                SessionType.HEADER_BEARER, null, null, "POST", null, null, null, null, "tess");
     }
 
     private BusinessFlowRecipe recipe(String targetId) {

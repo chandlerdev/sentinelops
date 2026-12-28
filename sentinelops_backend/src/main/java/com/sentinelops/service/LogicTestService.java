@@ -395,7 +395,8 @@ public class LogicTestService {
 
         var identity = identityLookup.create(engagementId, targetId, "Auto-cracked " + java.time.LocalDate.now(),
                 crack.discoveredLoginUrl(), crack.usernameField(), crack.passwordField(), crack.crackedUsername(),
-                crack.crackedPasswordForPersistOnly(), null, SessionType.HEADER_BEARER, null, null, null, actor);
+                crack.crackedPasswordForPersistOnly(), null, SessionType.HEADER_BEARER, null, null, null,
+                null, null, null, null, actor);
 
         NormalizedFinding finding;
         if (crack.bogusCredsAccepted()) {

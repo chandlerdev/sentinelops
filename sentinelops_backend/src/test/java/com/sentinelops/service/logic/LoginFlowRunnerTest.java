@@ -15,7 +15,7 @@ class LoginFlowRunnerTest {
 
     private static TestIdentity identity(SessionType type, String tokenPath) {
         return new TestIdentity("i1", "t1", "User A", "https://app.example.com/login", "email", "password",
-                "user@example.com", "enc", tokenPath, type, null, null, "POST", "tess@x.com");
+                "user@example.com", "enc", tokenPath, type, null, null, "POST", null, null, null, null, "tess@x.com");
     }
 
     @Test

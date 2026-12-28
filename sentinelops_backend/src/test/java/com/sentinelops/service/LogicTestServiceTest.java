@@ -43,7 +43,7 @@ class LogicTestServiceTest {
     private TestIdentity identityWith(SecretBox box, String id, String label) {
         return new TestIdentity(id, "t1", label, "https://app.example.com/login", "email", "password",
                 "u-" + id, box.encrypt("pw-" + id), "token", SessionType.HEADER_BEARER,
-                "https://app.example.com/me", "https://app.example.com/logout", "POST", "tess");
+                "https://app.example.com/me", "https://app.example.com/logout", "POST", null, null, null, null, "tess");
     }
 
     private TestIdentityService identityService(Target t, TestIdentityRepository repo, AuthorizationGateService gate) {
@@ -273,10 +273,11 @@ class LogicTestServiceTest {
         // create(...) - this test is only about the finding runCredentialCrack emits, not identity creation.
         var identityService = mock(TestIdentityService.class);
         when(identityService.target("e1", "t1")).thenReturn(t);
-        when(identityService.create(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(identityService.create(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any(), any()))
                 .thenReturn(new TestIdentityService.View("ident-1", "t1", "Auto-cracked", "https://app.example.com/api/login",
                         "email", "password", "leaked@example.com", "token", SessionType.HEADER_BEARER,
-                        null, null, null, "tess", java.time.Instant.now()));
+                        null, null, null, null, null, null, null, "tess", java.time.Instant.now()));
         var idorProbeService = new IdorProbeService(mock(IdorProbeRepository.class), identityService, mock(AuditService.class));
         var uploadProbeService = new UploadProbeService(mock(UploadProbeRepository.class), identityService, mock(AuditService.class));
         var businessProbeService = new BusinessLogicProbeService(mock(BusinessLogicProbeRepository.class), identityService, mock(AuditService.class));
