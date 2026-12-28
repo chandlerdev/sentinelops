@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { Badge, Btn, canDecide, Card, colors, Empty, Field, fmt, Grid, Msg, useSession, useValidation } from "@/components/ui";
+import { Badge, Btn, canDecide, colors, Empty, Field, fmt, Grid, Modal, Msg, useSession, useValidation } from "@/components/ui";
 
 export default function Home() {
   const { ready, role } = useSession();
@@ -12,6 +12,7 @@ export default function Home() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ name: "", clientId: "", environment: "Staging" });
   const v = useValidation();
 
@@ -32,6 +33,7 @@ export default function Home() {
       await api.createEngagement(form);
       setForm({ ...form, name: "" });
       setOk("Engagement created.");
+      setShowNew(false);
       load();
     } catch (e: any) { setErr(e.message); }
   }
@@ -41,8 +43,15 @@ export default function Home() {
 
   return (
     <main className="page">
-      <h1>Engagements</h1>
-      <p className="page-sub">Authorized security assessments. No target is scanned without a signed authorization.</p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+        <div>
+          <h1>Engagements</h1>
+          <p className="page-sub">Authorized security assessments. No target is scanned without a signed authorization.</p>
+        </div>
+        {canDecide(role) && (
+          <Btn onClick={() => { setErr(null); setOk(null); setShowNew(true); }}>Add new engagement</Btn>
+        )}
+      </div>
       <Msg err={loadErr} />
 
       <div style={{ display: "grid", gap: 12, marginTop: 18 }}>
@@ -59,8 +68,8 @@ export default function Home() {
         ))}
       </div>
 
-      {canDecide(role) && (
-        <Card title="New engagement">
+      {showNew && canDecide(role) && (
+        <Modal title="New engagement" onClose={() => setShowNew(false)}>
           <form onSubmit={create} noValidate>
             <Grid>
               <Field label="Name" required error={v.errors.name}>
@@ -79,7 +88,7 @@ export default function Home() {
             <div style={{ marginTop: 14 }}><Btn type="submit">Create engagement</Btn></div>
             <Msg err={err} ok={ok} />
           </form>
-        </Card>
+        </Modal>
       )}
     </main>
   );
